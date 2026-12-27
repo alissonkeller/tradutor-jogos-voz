@@ -243,6 +243,66 @@ class IconButton(QAbstractButton):
         p.end()
 
 
+class UpdateButton(QAbstractButton):
+    """Botão pílula com ícone de atualização e texto ao lado."""
+
+    def __init__(self, text: str = "Buscar Atualizações", tooltip: str = "", parent: QWidget | None = None,
+                 accent: QColor = ACCENT):
+        super().__init__(parent)
+        self._label = text
+        self.accent = accent
+        self.setToolTip(tooltip)
+        self.setCursor(Qt.PointingHandCursor)
+        self._font = ui_font(8.5, bold=True)
+        self._hover = False
+        self.setFixedHeight(30)
+        self._update_width()
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        self._label = text
+        self._update_width()
+        self.update()
+
+    def _update_width(self) -> None:
+        fm = QFontMetrics(self._font)
+        self.setFixedWidth(max(110, 12 + 16 + 6 + fm.horizontalAdvance(self._label) + 12))
+
+    def enterEvent(self, e):  # noqa: N802
+        self._hover = True
+        self.update()
+
+    def leaveEvent(self, e):  # noqa: N802
+        self._hover = False
+        self.update()
+
+    def paintEvent(self, e):  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.TextAntialiasing)
+        r = QRectF(self.rect()).adjusted(0.8, 0.8, -0.8, -0.8)
+        enabled = self.isEnabled()
+        if self._hover and enabled:
+            bg = QColor(self.accent)
+            bg.setAlpha(45)
+            p.setBrush(bg)
+            p.setPen(QPen(self.accent, 1.1))
+        else:
+            p.setBrush(QColor(255, 255, 255, 16))
+            border = QColor(self.accent)
+            border.setAlpha(95 if enabled else 45)
+            p.setPen(QPen(border, 1.0))
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+
+        color = self.accent if (self._hover and enabled) else (FG if enabled else FG_DIM)
+        ico_rect = QRectF(r.left() + 9, r.center().y() - 8, 16, 16)
+        draw_icon(p, "update", ico_rect, self.accent if enabled else FG_DIM)
+        text_rect = QRectF(ico_rect.right() + 6, r.top(), r.right() - ico_rect.right() - 14, r.height())
+        p.setFont(self._font)
+        p.setPen(color)
+        p.drawText(text_rect, Qt.AlignVCenter | Qt.AlignLeft, self._label)
+        p.end()
+
+
 # --------------------------------------------------------------------------- pílula de status
 class StatusPill(QWidget):
     """Indicador compacto, click-through, sempre no topo, sem foco."""
@@ -872,7 +932,7 @@ class TaskbarWindow(QWidget):
         self.setWindowTitle(f"Tradutor de Jogos v{version}" if version else "Tradutor de Jogos")
         self.setWindowIcon(icon)
         self.setStyleSheet(PANEL_QSS)
-        self.setFixedSize(390, 545)
+        self.setFixedSize(445, 550)
         self._allow_close = False
         self._rt_active = False
 
@@ -891,14 +951,13 @@ class TaskbarWindow(QWidget):
         title_box.setSpacing(1)
         t = QLabel("Tradutor de Jogos")
         t.setObjectName("AppTitle")
-        sub_txt = f"v{version} \u00b7 Comando de voz + Google Tradutor" if version else "Comando de voz + Google Tradutor (Imagens)"
+        sub_txt = f"v{version} \u00b7 Voz + Google Tradutor" if version else "Voz + Google Tradutor"
         sub = QLabel(sub_txt)
         sub.setObjectName("AppSub")
         title_box.addWidget(t)
         title_box.addWidget(sub)
         hdr.addLayout(title_box, 1)
-        self.btn_update = IconButton("update", "Buscar atualizações no GitHub", accent=STATE_COLORS["done"])
-        self.btn_update.setFixedSize(32, 32)
+        self.btn_update = UpdateButton("Buscar Atualizações", "Buscar atualizações no GitHub", accent=STATE_COLORS["done"])
         self.btn_update.clicked.connect(self.check_update_requested.emit)
         hdr.addWidget(self.btn_update, 0, Qt.AlignVCenter)
         root.addLayout(hdr)
@@ -988,14 +1047,17 @@ class TaskbarWindow(QWidget):
         if state == "checking":
             self.btn_update.setEnabled(False)
             self.btn_update.accent = STATE_COLORS["translating"]
+            self.btn_update.setText("Verificando…")
             self.btn_update.setToolTip(tooltip or "Verificando atualizações…")
         elif state == "available":
             self.btn_update.setEnabled(True)
             self.btn_update.accent = STATE_COLORS["done"]
+            self.btn_update.setText("Nova versão!")
             self.btn_update.setToolTip(tooltip or "Nova atualização disponível!")
         else:
             self.btn_update.setEnabled(True)
             self.btn_update.accent = STATE_COLORS["done"]
+            self.btn_update.setText("Buscar Atualizações")
             self.btn_update.setToolTip(tooltip or "Buscar atualizações no GitHub")
         self.btn_update.update()
 

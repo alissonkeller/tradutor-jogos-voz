@@ -1,5 +1,9 @@
 # Histórico de Versões — Tradutor de Jogos por Voz
 
+## v0.2.1 — 2026-12-26
+- **Correção no atualizador em repositório privado**: agora lê automaticamente a credencial do Windows **Git Credential Manager** (`git credential fill`, modo não-interativo, somente em RAM) quando o `Tradutor.exe` roda fora do shell do Antigravity (onde `GH_TOKEN` não existe).
+- **HUD**: adicionado o texto **"Buscar Atualizações"** ao lado do ícone de atualização no cabeçalho do painel de controle (`TaskbarWindow`).
+
 ## v0.2.0 — 2026-12-26
 - **Atualizador automático via GitHub** (`tradutor/updater.py`): botão/ícone de buscar atualizações no painel da taskbar e no menu da bandeja, comparando a versão instalada com a do GitHub (`alissonkeller/tradutor-jogos-voz`).
 - Baixa e instala a nova versão preservando `config.json`, `.venv/`, `models/`, `browser_profile/`, `captures/` e `logs/`, atualiza `requirements.txt` se houver mudanças e oferece reinicialização automática.

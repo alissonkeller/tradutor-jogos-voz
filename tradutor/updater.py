@@ -102,6 +102,49 @@ def _gh_api_download(gh: str, endpoint: str, dest: Path) -> bool:
     return True
 
 
+def _find_git_cli() -> Optional[str]:
+    found = shutil.which("git")
+    if found:
+        return found
+    for candidate in (
+        Path(r"C:\Program Files\Git\cmd\git.exe"),
+        Path.home() / "AppData" / "Local" / "Programs" / "Git" / "cmd" / "git.exe",
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def _get_git_credential_token() -> Optional[str]:
+    """Obtém a credencial salva no Windows Git Credential Manager (somente em RAM, sem logar)."""
+    git = _find_git_cli()
+    if not git:
+        return None
+    env = os.environ.copy()
+    env["GCM_INTERACTIVE"] = "never"
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    kwargs: dict = {
+        "input": "protocol=https\nhost=github.com\n\n",
+        "capture_output": True,
+        "text": True,
+        "timeout": 8,
+        "env": env,
+    }
+    if sys.platform == "win32":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        proc = subprocess.run([git, "credential", "fill"], **kwargs)
+        if proc.returncode != 0:
+            return None
+        for line in proc.stdout.splitlines():
+            if line.startswith("password="):
+                tok = line.split("=", 1)[1].strip()
+                return tok or None
+    except Exception as e:
+        log.debug("Falha lendo Git Credential Manager: %s", e)
+    return None
+
+
 def _http_headers(token: Optional[str] = None) -> dict[str, str]:
     h = {
         "Accept": "application/vnd.github+json",
@@ -148,8 +191,14 @@ def _check_via_gh(gh: str, repo: str, branch: str, current_version: str) -> Opti
         return None
 
 
-def _check_via_http(repo: str, branch: str, current_version: str, token: Optional[str]) -> UpdateInfo:
-    method = "token" if token else "public"
+def _check_via_http(
+    repo: str,
+    branch: str,
+    current_version: str,
+    token: Optional[str],
+    auth_method: Optional[str] = None,
+) -> UpdateInfo:
+    method = auth_method or ("token" if token else "public")
     headers = _http_headers(token)
     remote_ver = None
     ref = branch
@@ -222,20 +271,29 @@ def check_for_update(
     branch: str = GITHUB_BRANCH,
 ) -> UpdateInfo:
     """Compara a versão instalada com a versão publicada no GitHub."""
-    # 1) gh CLI (funciona com repositório privado via conta conectada)
+    # 1) Token explícito de ambiente (se configurado)
+    env_token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if env_token:
+        info = _check_via_http(repo, branch, current_version, env_token, auth_method="token")
+        if info.error is None:
+            return info
+
+    # 2) Windows Git Credential Manager (funciona fora do Antigravity no Tradutor.exe!)
+    gcm_token = _get_git_credential_token()
+    if gcm_token:
+        info = _check_via_http(repo, branch, current_version, gcm_token, auth_method="gcm")
+        if info.error is None:
+            return info
+
+    # 3) gh CLI (funciona com repositório privado quando autenticado)
     gh = find_gh_cli()
     if gh:
         info = _check_via_gh(gh, repo, branch, current_version)
         if info is not None:
             return info
 
-    # 2) Token de ambiente (se configurado)
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    if token:
-        return _check_via_http(repo, branch, current_version, token)
-
-    # 3) HTTPS público (funciona caso o repo seja público)
-    return _check_via_http(repo, branch, current_version, None)
+    # 4) HTTPS público (funciona caso o repo seja público)
+    return _check_via_http(repo, branch, current_version, None, auth_method="public")
 
 
 def download_and_install_update(
@@ -266,7 +324,10 @@ def download_and_install_update(
             if gh:
                 downloaded = _gh_api_download(gh, endpoint, zip_path)
         if not downloaded:
-            token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+            if info.auth_method == "gcm":
+                token = _get_git_credential_token()
+            else:
+                token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
             r = requests.get(
                 f"https://api.github.com/{endpoint}",
                 headers=_http_headers(token),
