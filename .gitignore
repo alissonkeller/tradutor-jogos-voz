@@ -1,0 +1,21 @@
+# Python / virtualenv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# Dados locais e arquivos gerados em execução
+models/
+browser_profile/
+captures/
+logs/
+*.part
+*.log
+*.tmp
+
+# Configurações/arquivos locais do Windows
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
