@@ -18,11 +18,16 @@ log = logging.getLogger(__name__)
 
 Bbox = tuple[int, int, int, int]  # left, top, width, height
 
+_KANA_RE = re.compile(r"[\u3040-\u30ff]")
+_HAN_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
+_HANGUL_RE = re.compile(r"[\uac00-\ud7af]")
 _CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]")
+_ROMAN_JUNK_RE = re.compile(r"[\u2160-\u217f]")  # Ⅰ Ⅱ ⅲ ⅵ etc. alucinados pelo OCR japonês em inglês
+_LATIN_RE = re.compile(r"[A-Za-zÀ-ÿ]")
 _HAS_LETTER_RE = re.compile(r"[A-Za-zÀ-ÿ\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]")
 _CJK_SPACE_RE = re.compile(r"(?<=[\u3000-\u9fff\uff00-\uffef])\s+(?=[\u3000-\u9fff\uff00-\uffef:：。！？、,.])")
-_SHAPE_CHARS = set("一〇○●◯口ロ｜|─━ー―_=+[]()（）")
-_SEP_TOKEN = "⟦TSEP⟧"
+_SHAPE_CHARS = set("一〇○●◯口ロ｜|─━ー―_=+[]()（）<>《》「」『』・·•")
+_SEP_LINE = "===SEP9482==="
 
 
 @dataclass
@@ -31,6 +36,7 @@ class OcrLine:
     bbox: Bbox  # relativo ao frame
     lang: str = ""
     has_cjk: bool = False
+    has_kana: bool = False
 
 
 @dataclass
@@ -85,24 +91,104 @@ def _is_noise(text: str, bbox: Optional[Bbox] = None) -> bool:
     # Símbolos geométricos que o OCR japonês confunde com bordas/círculos (ex.: '一〇')
     if all(ch in _SHAPE_CHARS or ch.isspace() for ch in t):
         return True
+    # Muito ruído de pontuação (ex.: "- . , /")
+    letters = len(_HAS_LETTER_RE.findall(t))
+    if letters / max(1, len(t.replace(" ", ""))) < 0.35:
+        return True
     if bbox is not None:
         bw, bh = bbox[2], bbox[3]
-        # Caixa gigante para pouquíssimos caracteres (ex.: borda de diálogo detectada como caractere)
         if len(t) <= 3 and (bw * bh) / max(1, len(t)) > 18000:
             return True
     return False
 
 
-def _score_line(line: OcrLine) -> float:
-    # Favorece linhas japonesas vindas do reconhecedor 'ja' quando há CJK real,
-    # e evita lixo tipo '0 Knight' no lugar de 'Old Knight'.
-    cjk_count = len(_CJK_RE.findall(line.text))
-    if line.lang.startswith("ja") and cjk_count >= 2:
-        return 100.0 + cjk_count * 3.0 + len(line.text)
-    if not line.lang.startswith("ja") and cjk_count == 0:
-        alpha = sum(ch.isalpha() for ch in line.text)
-        return 50.0 + alpha
-    return float(len(line.text))
+def _latin_quality(text: str) -> float:
+    """Pontua se o texto latino parece palavra/frase legível (não ruído)."""
+    t = text.strip()
+    if not t:
+        return 0.0
+    nospace = t.replace(" ", "")
+    latin = len(_LATIN_RE.findall(nospace))
+    cjk = len(_CJK_RE.findall(nospace))
+    if cjk > 0:
+        return 0.0
+    ratio = latin / max(1, len(nospace))
+    if ratio < 0.6:
+        return 0.0
+    # Palavras curtas de 2+ letras com vogal aumentam confiança
+    words = [w for w in re.findall(r"[A-Za-zÀ-ÿ]+", t) if len(w) >= 2]
+    bonus = min(15.0, len(words) * 3.0)
+    return 40.0 + ratio * 25.0 + min(25.0, latin * 1.1) + bonus
+
+
+def _is_genuine_cjk(text: str) -> bool:
+    """True somente se a linha for REALMENTE japonês/chinês/coreano (não inglês lido errado por 'ja')."""
+    if _ROMAN_JUNK_RE.search(text):
+        return False
+    nospace = re.sub(r"[\s0-9:：。！？、,.\-_'\"/()\[\]{}]", "", text)
+    if not nospace:
+        return False
+    cjk_count = len(_CJK_RE.findall(nospace))
+    if cjk_count == 0:
+        return False
+    ratio = cjk_count / len(nospace)
+    # Texto japonês/chinês/coreano real tem maioria de caracteres CJK na linha.
+    # Inglês lido por 'ja' tem tipo 10-20% de kanji/kana espalhados no meio de letras ASCII.
+    return ratio >= 0.55
+
+
+def _pick_better_line(a: OcrLine, b: OcrLine) -> OcrLine:
+    """Escolhe entre duas leituras OCR da MESMA região evitando alucinação CJK sobre texto latino."""
+    a_is_ja_eng = a.lang.startswith("ja")
+    b_is_ja_eng = b.lang.startswith("ja")
+    a_real_cjk = _is_genuine_cjk(a.text)
+    b_real_cjk = _is_genuine_cjk(b.text)
+
+    # 1) Se apenas uma das leituras é genuinamente CJK (>=55% CJK, sem ⅲ/Ⅱ nem inglês picotado), ela vence
+    if a_real_cjk and not b_real_cjk:
+        if _latin_quality(b.text) < 75.0 or (a.has_kana or _HANGUL_RE.search(a.text)):
+            return a
+    if b_real_cjk and not a_real_cjk:
+        if _latin_quality(a.text) < 75.0 or (b.has_kana or _HANGUL_RE.search(b.text)):
+            return b
+
+    # 2) Se uma leitura veio do motor 'ja' mas NÃO é CJK genuíno (ex.: inglês lido errado com 'に'/'ⅲ'/'封'),
+    #    SEMPRE prefere a leitura do motor latino!
+    if a_is_ja_eng and not a_real_cjk and not b_is_ja_eng:
+        return b
+    if b_is_ja_eng and not b_real_cjk and not a_is_ja_eng:
+        return a
+
+    # 3) Mesmo tipo de reconhecedor: compara qualidade (preferindo o motor latino para texto sem CJK)
+    if a_real_cjk and b_real_cjk:
+        return a if len(_CJK_RE.findall(a.text)) >= len(_CJK_RE.findall(b.text)) else b
+    if a_is_ja_eng != b_is_ja_eng:
+        return b if a_is_ja_eng else a
+    return a if _latin_quality(a.text) >= _latin_quality(b.text) else b
+
+
+def _preprocess_for_ocr(img: Image.Image) -> tuple[Image.Image, float, int]:
+    """Upscale LANCZOS + auto-inversão (fundo escuro → claro) + autocontrast para máxima precisão no Windows OCR."""
+    rgb = img.convert("RGB")
+    w, h = rgb.size
+    scale = 1.0
+    if w <= 700 and h <= 160:
+        scale = 3.0
+    elif w <= 1600 and h <= 1000:
+        scale = 2.0
+    if scale > 1.0:
+        rgb = rgb.resize((int(round(w * scale)), int(round(h * scale))), Image.LANCZOS)
+
+    # Verifica luminância média: se fundo for escuro (< 115), inverte para texto preto em fundo branco!
+    mean_lum = sum(rgb.convert("L").resize((64, 36)).getdata()) / (64 * 36)
+    if mean_lum < 115:
+        rgb = ImageOps.invert(rgb)
+    rgb = ImageOps.autocontrast(rgb, cutoff=1)
+
+    pad = 16 if scale > 1.0 else 8
+    fill = rgb.getpixel((0, 0))
+    rgb = ImageOps.expand(rgb, border=pad, fill=fill)
+    return rgb, scale, pad
 
 
 class WinRTOcrEngine:
@@ -127,9 +213,9 @@ class WinRTOcrEngine:
         sl = (source_lang or "auto").lower()
         latin = next((l for l in self.available_langs if l.lower().startswith(("en", "pt", "es", "fr"))), None)
         cjk = next((l for l in self.available_langs if l.lower().startswith(("ja", "zh", "ko"))), None)
-        if sl.startswith("ja") and cjk:
+        if sl.startswith(("ja", "zh", "ko")) and cjk:
             return [cjk]
-        if sl.startswith(("en", "pt", "es", "fr")) and latin:
+        if sl.startswith(("en", "pt", "es", "fr", "de", "it")) and latin:
             return [latin]
         out: list[str] = []
         if latin:
@@ -140,7 +226,16 @@ class WinRTOcrEngine:
             out.append(self.available_langs[0])
         return out
 
-    async def _run_single(self, img: Image.Image, lang_tag: str, offset_x: int = 0, offset_y: int = 0) -> list[OcrLine]:
+    async def _run_single(
+        self,
+        img: Image.Image,
+        lang_tag: str,
+        offset_x: int = 0,
+        offset_y: int = 0,
+        scale: float = 1.0,
+        pad: int = 0,
+        orig_size: Optional[tuple[int, int]] = None,
+    ) -> list[OcrLine]:
         from winrt.windows.graphics.imaging import BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap
         from winrt.windows.storage.streams import DataWriter
 
@@ -157,8 +252,10 @@ class WinRTOcrEngine:
             buf, BitmapPixelFormat.BGRA8, img.width, img.height, BitmapAlphaMode.IGNORE
         )
         res = await engine.recognize_async(sb)
-        is_ja = lang_tag.lower().startswith(("ja", "zh", "ko"))
+        is_cjk_engine = lang_tag.lower().startswith(("ja", "zh", "ko"))
         lines: list[OcrLine] = []
+        max_w, max_h = orig_size if orig_size else (img.width, img.height)
+
         for line in res.lines:
             words = list(line.words)
             if not words:
@@ -169,62 +266,72 @@ class WinRTOcrEngine:
             y2s = [w.bounding_rect.y + w.bounding_rect.height for w in words]
             raw = line.text
             has_cjk = bool(_CJK_RE.search(raw))
-            txt = _clean_text(raw, is_cjk=(is_ja and has_cjk))
-            bb = (
-                int(min(xs)) + offset_x,
-                int(min(ys)) + offset_y,
-                max(1, int(max(x2s) - min(xs))),
-                max(1, int(max(y2s) - min(ys))),
-            )
+            has_kana = bool(_KANA_RE.search(raw))
+            txt = _clean_text(raw, is_cjk=(is_cjk_engine and has_cjk))
+
+            x1 = max(0, int(round((min(xs) - pad) / scale))) + offset_x
+            y1 = max(0, int(round((min(ys) - pad) / scale))) + offset_y
+            x2 = min(max_w + offset_x, int(round((max(x2s) - pad) / scale)) + offset_x)
+            y2 = min(max_h + offset_y, int(round((max(y2s) - pad) / scale)) + offset_y)
+            bb = (x1, y1, max(1, x2 - x1), max(1, y2 - y1))
             if _is_noise(txt, bb):
                 continue
-            lines.append(OcrLine(text=txt, bbox=bb, lang=lang_tag, has_cjk=has_cjk))
+            lines.append(OcrLine(text=txt, bbox=bb, lang=lang_tag, has_cjk=has_cjk, has_kana=has_kana))
         return lines
 
     async def _recognize_async(self, img: Image.Image, source_lang: str) -> list[OcrLine]:
+        sl = (source_lang or "auto").lower()
         langs = self._pick_langs(source_lang)
         candidates: list[OcrLine] = []
+        prep_img, scale, pad = _preprocess_for_ocr(img)
+        orig_sz = (img.width, img.height)
+
         for lt in langs:
-            candidates.extend(await self._run_single(img, lt))
-            # Em cenas com caixas claras (texto escuro) e escuras (texto claro), o OCR 'ja'
-            # às vezes ignora uma delas em tela cheia. Faz uma passada em metades verticais
-            # quando o frame for alto o bastante (rápida: ~15-25ms).
-            if lt.lower().startswith(("ja", "zh", "ko")) and img.height >= 400:
-                mid_x = img.width // 2
-                mid_y = img.height // 2
-                pad_x = min(140, img.width // 8)
-                pad_y = min(80, img.height // 8)
-                # Metades verticais + quadrantes com sobreposição para isolar caixas claras/escuras
-                # e evitar que ícones/formas laterais atrapalhem o limiar global do OCR japonês.
-                tiles = [
-                    (0, 0, img.width, min(img.height, mid_y + pad_y)),
-                    (0, max(0, mid_y - pad_y), img.width, img.height),
-                ]
-                if img.width >= 600:
-                    tiles.extend([
+            is_cjk_engine = lt.lower().startswith(("ja", "zh", "ko"))
+            if is_cjk_engine:
+                ja_lines: list[OcrLine] = []
+                # Roda sobre a imagem pré-processada
+                ja_lines.extend(await self._run_single(prep_img, lt, 0, 0, scale=scale, pad=pad, orig_size=orig_sz))
+                # Se for uma cena grande com múltiplas caixas de contraste diferente (ex.: caixa clara + escura),
+                # roda metades/quadrantes na imagem original apenas para capturar texto japonês genuíno.
+                if img.width >= 600 and img.height >= 400 and sl in ("auto", "ja", "zh", "ko"):
+                    mid_x = img.width // 2
+                    mid_y = img.height // 2
+                    pad_x = min(140, img.width // 8)
+                    pad_y = min(80, img.height // 8)
+                    for tx1, ty1, tx2, ty2 in (
                         (0, 0, min(img.width, mid_x + pad_x), min(img.height, mid_y + pad_y)),
                         (max(0, mid_x - pad_x), 0, img.width, min(img.height, mid_y + pad_y)),
                         (0, max(0, mid_y - pad_y), min(img.width, mid_x + pad_x), img.height),
                         (max(0, mid_x - pad_x), max(0, mid_y - pad_y), img.width, img.height),
-                    ])
-                for tx1, ty1, tx2, ty2 in tiles:
-                    crop = img.crop((tx1, ty1, tx2, ty2))
-                    candidates.extend(await self._run_single(crop, lt, tx1, ty1))
-            # Se a tela tem muito fundo escuro com texto claro (ou vice-versa), uma passada
-            # invertida opcional ajuda o OCR a pegar o outro contraste.
-            if lt.lower().startswith(("en", "pt")) and img.width <= 1920 and img.height <= 1200:
-                # Só roda invertido se a imagem for majoritariamente clara e pegou poucas linhas
-                if len(candidates) < 2:
-                    inv = ImageOps.invert(img.convert("RGB"))
-                    candidates.extend(await self._run_single(inv, lt))
+                    ):
+                        crop = img.crop((tx1, ty1, tx2, ty2))
+                        ja_lines.extend(await self._run_single(crop, lt, tx1, ty1, 1.0, 0, crop.size))
+                # Em modo auto, SÓ aceita linhas do motor 'ja' que sejam CJK genuíno (>=55% CJK, sem ⅲ/Ⅱ)!
+                if sl == "auto":
+                    ja_lines = [l for l in ja_lines if _is_genuine_cjk(l.text)]
+                candidates.extend(ja_lines)
+            else:
+                found = await self._run_single(prep_img, lt, 0, 0, scale=scale, pad=pad, orig_size=orig_sz)
+                candidates.extend(found)
+                # Se o frame pré-processado (invertido ou normal) achou pouco texto, tenta a polaridade oposta
+                if len(found) < 2:
+                    inv = ImageOps.invert(prep_img.convert("RGB"))
+                    candidates.extend(await self._run_single(inv, lt, 0, 0, scale=scale, pad=pad, orig_size=orig_sz))
 
-        # Deduplica linhas sobrepostas ficando com a melhor pontuação
-        candidates.sort(key=_score_line, reverse=True)
+        # Deduplica resolvendo conflitos entre reconhecedor latino e japonês
         merged: list[OcrLine] = []
         for c in candidates:
-            if any(_iou(c.bbox, m.bbox) > 0.35 or _overlap_ratio_min(c.bbox, m.bbox) > 0.65 for m in merged):
-                continue
-            merged.append(c)
+            hit_idx = None
+            for idx, m in enumerate(merged):
+                if _iou(c.bbox, m.bbox) > 0.35 or _overlap_ratio_min(c.bbox, m.bbox) > 0.65:
+                    hit_idx = idx
+                    break
+            if hit_idx is None:
+                merged.append(c)
+            else:
+                merged[hit_idx] = _pick_better_line(merged[hit_idx], c)
+
         merged.sort(key=lambda l: (l.bbox[1], l.bbox[0]))
         return merged
 
@@ -248,7 +355,6 @@ def group_ocr_lines(lines: list[OcrLine]) -> list[OcrLine]:
             gx, gy, gw, gh = last.bbox
             v_gap = ly - (gy + gh)
             max_h = max(lh, gh)
-            # Mesmo idioma/script básico + alinhamento horizontal + espaçamento vertical típico de parágrafo
             h_overlap = min(lx + lw, gx + gw) - max(lx, gx)
             left_close = abs(lx - gx) <= max(45, int(max_h * 2.2))
             if (
@@ -278,6 +384,7 @@ def group_ocr_lines(lines: list[OcrLine]) -> list[OcrLine]:
                 bbox=(min(xs), min(ys), max(x2s) - min(xs), max(y2s) - min(ys)),
                 lang=grp[0].lang,
                 has_cjk=is_cjk,
+                has_kana=any(l.has_kana for l in grp),
             )
         )
     return out
@@ -292,28 +399,37 @@ class TextBatchTranslator:
         self.source_lang = source_lang or "auto"
         self.target_lang = target_lang or "pt"
         self.max_cache = max_cache
-        self._cache: "OrderedDict[str, str]" = OrderedDict()
+        self._cache: "OrderedDict[tuple[str, str], str]" = OrderedDict()
         self._session = requests.Session()
         self._session.headers.update({"User-Agent": "Mozilla/5.0"})
 
-    def _get_cache(self, key: str) -> Optional[str]:
+    def set_languages(self, source_lang: str, target_lang: Optional[str] = None) -> None:
+        sl = source_lang or "auto"
+        tl = target_lang or self.target_lang
+        if sl != self.source_lang or tl != self.target_lang:
+            self.source_lang = sl
+            self.target_lang = tl
+
+    def _get_cache(self, sl: str, text: str) -> Optional[str]:
+        key = (sl, text)
         val = self._cache.get(key)
         if val is not None:
             self._cache.move_to_end(key)
         return val
 
-    def _put_cache(self, key: str, val: str) -> None:
+    def _put_cache(self, sl: str, text: str, val: str) -> None:
+        key = (sl, text)
         self._cache[key] = val
         self._cache.move_to_end(key)
         while len(self._cache) > self.max_cache:
             self._cache.popitem(last=False)
 
-    def _fetch_translate(self, text: str) -> str:
+    def _fetch_translate(self, text: str, sl: str) -> tuple[str, str]:
         r = self._session.get(
             self.URL,
             params={
                 "client": "gtx",
-                "sl": self.source_lang,
+                "sl": sl,
                 "tl": self.target_lang,
                 "dt": "t",
                 "q": text,
@@ -322,54 +438,90 @@ class TextBatchTranslator:
         )
         r.raise_for_status()
         data = r.json()
-        return "".join(seg[0] for seg in (data[0] or []) if seg and seg[0]).strip()
+        translated = "".join(seg[0] for seg in (data[0] or []) if seg and seg[0]).strip()
+        detected = str(data[2] or sl) if len(data) > 2 else sl
+        return translated, detected
+
+    def _effective_sl_for_line(self, line: OcrLine, batch_hint: Optional[str]) -> str:
+        sl = (self.source_lang or "auto").lower()
+        if sl != "auto":
+            return self.source_lang
+        if line.has_kana:
+            return "ja"
+        if _HANGUL_RE.search(line.text):
+            return "ko"
+        if line.has_cjk:
+            return "ja" if line.lang.startswith("ja") else "auto"
+        return batch_hint or "auto"
 
     def translate_lines(self, lines: list[OcrLine], origin: tuple[int, int] = (0, 0)) -> list[TextBlock]:
-        """Traduz linhas agrupadas e converte bboxes para coordenadas absolutas da tela."""
+        """Traduz linhas agrupadas mantendo detecção de idioma consistente na região."""
         if not lines:
             return []
         ox, oy = origin
-        missing_texts: list[str] = []
-        seen_missing: set[str] = set()
-        for line in lines:
-            if self._get_cache(line.text) is None and line.text not in seen_missing:
-                missing_texts.append(line.text)
-                seen_missing.add(line.text)
 
-        if missing_texts:
-            if len(missing_texts) == 1:
-                t = missing_texts[0]
+        # Agrupa por idioma efetivo (não mistura japonês e inglês no mesmo lote!)
+        by_lang: dict[str, list[OcrLine]] = {}
+        for line in lines:
+            eff_sl = self._effective_sl_for_line(line, None)
+            by_lang.setdefault(eff_sl, []).append(line)
+
+        for eff_sl, group_lines in by_lang.items():
+            missing: list[str] = []
+            seen: set[str] = set()
+            for l in group_lines:
+                if self._get_cache(eff_sl, l.text) is None and l.text not in seen:
+                    missing.append(l.text)
+                    seen.add(l.text)
+            if not missing:
+                continue
+
+            if len(missing) == 1:
+                src = missing[0]
                 try:
-                    self._put_cache(t, self._fetch_translate(t) or t)
+                    dst, det = self._fetch_translate(src, eff_sl)
+                    # Se o texto já estiver no idioma destino (pt), guarda ele mesmo para não exibir caixa redundante
+                    if eff_sl == "auto" and det.lower().startswith(self.target_lang.lower()[:2]):
+                        self._put_cache(eff_sl, src, src)
+                    else:
+                        self._put_cache(eff_sl, src, dst or src)
                 except Exception as e:
                     log.debug("Falha traduzindo texto: %s", e)
             else:
-                # Lote único com separador raro para resposta super rápida
-                joined = f"\n{_SEP_TOKEN}\n".join(missing_texts)
+                joined = f"\n{_SEP_LINE}\n".join(missing)
                 parts: Optional[list[str]] = None
+                detected_batch = eff_sl
                 try:
-                    translated_all = self._fetch_translate(joined)
-                    candidate = [p.strip() for p in translated_all.split(_SEP_TOKEN)]
-                    if len(candidate) == len(missing_texts):
-                        parts = candidate
+                    tr_all, detected_batch = self._fetch_translate(joined, eff_sl)
+                    cand = [p.strip() for p in re.split(r"={2,}\s*SEP9482\s*={2,}", tr_all)]
+                    if len(cand) == len(missing):
+                        parts = cand
                 except Exception as e:
-                    log.debug("Falha no lote de tradução (%s); tentando individual", e)
+                    log.debug("Falha no lote (%s); traduzindo individualmente", e)
+
                 if parts is not None:
-                    for src, dst in zip(missing_texts, parts):
-                        self._put_cache(src, dst or src)
+                    same_lang = (eff_sl == "auto" and detected_batch.lower().startswith(self.target_lang.lower()[:2]))
+                    for src, dst in zip(missing, parts):
+                        self._put_cache(eff_sl, src, src if same_lang else (dst or src))
                 else:
-                    for src in missing_texts:
+                    # Fallback usando o idioma detectado no lote como dica consistente
+                    hint_sl = detected_batch if (eff_sl == "auto" and detected_batch and detected_batch != "auto") else eff_sl
+                    for src in missing:
                         try:
-                            self._put_cache(src, self._fetch_translate(src) or src)
+                            dst, det = self._fetch_translate(src, hint_sl)
+                            if det.lower().startswith(self.target_lang.lower()[:2]):
+                                self._put_cache(eff_sl, src, src)
+                            else:
+                                self._put_cache(eff_sl, src, dst or src)
                         except Exception:
-                            self._put_cache(src, src)
+                            self._put_cache(eff_sl, src, src)
 
         blocks: list[TextBlock] = []
         for line in lines:
-            tr = self._get_cache(line.text)
+            eff_sl = self._effective_sl_for_line(line, None)
+            tr = self._get_cache(eff_sl, line.text)
             if not tr:
                 continue
-            # Pula caixas onde a tradução ficou idêntica ao original (ex.: nomes próprios / já em PT)
             if tr.strip().lower() == line.text.strip().lower():
                 continue
             bx, by, bw, bh = line.bbox

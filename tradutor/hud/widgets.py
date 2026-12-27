@@ -19,6 +19,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractButton,
+    QCheckBox,
     QComboBox,
     QDialog,
     QFrame,
@@ -923,16 +924,18 @@ class TaskbarWindow(QWidget):
     toggle_mode_requested = Signal()
     open_captures_requested = Signal()
     check_update_requested = Signal()
+    source_lang_changed = Signal(str)
     quit_requested = Signal()
 
-    def __init__(self, icon: QIcon, hotkey_translate: str = "", hotkey_toggle_hud: str = "", version: str = ""):
+    def __init__(self, icon: QIcon, hotkey_translate: str = "", hotkey_toggle_hud: str = "",
+                 version: str = "", source_lang: str = "auto"):
         super().__init__(None, Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint)
         self.setObjectName("TaskbarWindow")
         self.version = version
         self.setWindowTitle(f"Tradutor de Jogos v{version}" if version else "Tradutor de Jogos")
         self.setWindowIcon(icon)
         self.setStyleSheet(PANEL_QSS)
-        self.setFixedSize(445, 550)
+        self.setFixedSize(445, 595)
         self._allow_close = False
         self._rt_active = False
 
@@ -986,6 +989,39 @@ class TaskbarWindow(QWidget):
         cl.addWidget(self._voice_lbl)
         root.addWidget(card)
 
+        # Seletor rápido de idioma de origem (ajuda muito em fontes estilizadas de jogos)
+        lang_row = QHBoxLayout()
+        lang_row.setSpacing(8)
+        lang_lbl = QLabel("Idioma na tela:")
+        lang_lbl.setStyleSheet("color: rgb(195, 205, 230); font-size: 9pt; font-weight: 600;")
+        self.combo_lang = QComboBox()
+        self.combo_lang.setStyleSheet(
+            "QComboBox { background-color: rgb(24, 28, 44); color: rgb(230, 236, 255); "
+            "border: 1px solid rgba(255, 255, 255, 38); border-radius: 7px; padding: 5px 10px; font-size: 9pt; }"
+            "QComboBox QAbstractItemView { background-color: rgb(20, 23, 36); color: rgb(230, 236, 255); "
+            "selection-background-color: rgba(0, 229, 255, 55); }"
+        )
+        lang_items = [
+            ("Automático (EN / JA / etc.)", "auto"),
+            ("Inglês", "en"),
+            ("Japonês", "ja"),
+            ("Espanhol", "es"),
+            ("Coreano", "ko"),
+            ("Chinês", "zh-CN"),
+        ]
+        cur_idx = 0
+        for idx, (lbl, code) in enumerate(lang_items):
+            self.combo_lang.addItem(lbl, code)
+            if code.lower() == (source_lang or "auto").lower():
+                cur_idx = idx
+        self.combo_lang.setCurrentIndex(cur_idx)
+        self.combo_lang.currentIndexChanged.connect(
+            lambda _i: self.source_lang_changed.emit(str(self.combo_lang.currentData() or "auto"))
+        )
+        lang_row.addWidget(lang_lbl)
+        lang_row.addWidget(self.combo_lang, 1)
+        root.addLayout(lang_row)
+
         # Ações rápidas
         def btn(text: str, slot, obj_name: str = "") -> QPushButton:
             b = QPushButton(text)
@@ -999,7 +1035,7 @@ class TaskbarWindow(QWidget):
         tr_label = f"Traduzir agora    ({hotkey_translate})" if hotkey_translate else "Traduzir agora"
         tg_label = f"Mostrar/Esconder HUD    ({hotkey_toggle_hud})" if hotkey_toggle_hud else "Mostrar/Esconder HUD"
         btn(tr_label, self.translate_requested.emit, "PrimaryBtn")
-        self._rt_btn = btn("Traduzir em tempo real (escolher tela/app)…", self.toggle_realtime_requested.emit)
+        self._rt_btn = btn("Traduzir em tempo real (selecionar área)…", self.toggle_realtime_requested.emit)
         btn("Repetir última tradução", self.repeat_requested.emit)
         btn("Salvar última tradução em captures/", self.save_requested.emit)
         btn(tg_label, self.toggle_hud_requested.emit)
@@ -1071,7 +1107,7 @@ class TaskbarWindow(QWidget):
                 "QPushButton:hover { background-color: rgba(255, 196, 0, 70); }"
             )
         else:
-            self._rt_btn.setText("Traduzir em tempo real (escolher tela/app)…")
+            self._rt_btn.setText("Traduzir em tempo real (selecionar área)…")
             self._rt_btn.setStyleSheet("")
 
     def restore_panel(self) -> None:
@@ -1134,22 +1170,47 @@ QComboBox QAbstractItemView {
     color: rgb(230, 236, 255);
     selection-background-color: rgba(0, 229, 255, 55);
 }
+QCheckBox {
+    color: rgb(220, 228, 250);
+    font-size: 9.5pt;
+    spacing: 8px;
+}
+QCheckBox::indicator {
+    width: 17px;
+    height: 17px;
+    border-radius: 4px;
+    border: 1px solid rgba(0, 229, 255, 130);
+    background: rgb(22, 26, 40);
+}
+QCheckBox::indicator:checked {
+    background: rgb(0, 200, 225);
+    border: 1px solid rgb(0, 229, 255);
+}
 """
 
 
 class RealtimePickerDialog(QDialog):
     """Janela de seleção de monitor ou aplicativo para tradução em tempo real."""
 
-    def __init__(self, icon: QIcon, default_interval: float = 3.0, parent: Optional[QWidget] = None):
+    def __init__(
+        self,
+        icon: QIcon,
+        default_interval: float = 3.0,
+        default_layout: str = "cascade",
+        default_select_region: bool = True,
+        parent: Optional[QWidget] = None,
+    ):
         super().__init__(parent)
         self.setObjectName("RealtimePicker")
         self.setWindowTitle("Tradução em Tempo Real — Selecionar Tela ou Aplicativo")
         self.setWindowIcon(icon)
         self.setWindowFlags(self.windowFlags() | Qt.WindowStaysOnTopHint)
         self.setStyleSheet(PICKER_QSS)
-        self.resize(580, 520)
+        self.resize(590, 580)
         self.selected_target: Optional[dict] = None
         self.selected_interval: float = float(default_interval or 3.0)
+        self.selected_layout: str = default_layout if default_layout in ("cascade", "unified") else "cascade"
+        self.select_region: bool = bool(default_select_region)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
@@ -1175,15 +1236,15 @@ class RealtimePickerDialog(QDialog):
 
         opt_row = QHBoxLayout()
         opt_row.setSpacing(10)
-        iv_lbl = QLabel("Intervalo de verificação:")
+        iv_lbl = QLabel("Intervalo:")
         iv_lbl.setStyleSheet("color: rgb(200, 210, 235); font-size: 9.5pt;")
         self.combo_interval = QComboBox()
         for sec in (2.0, 3.0, 5.0, 8.0, 12.0):
             self.combo_interval.addItem(f"A cada {int(sec)}s", sec)
-        # Seleciona o valor mais próximo do default
         best_idx = min(range(self.combo_interval.count()),
                        key=lambda i: abs(float(self.combo_interval.itemData(i)) - self.selected_interval))
         self.combo_interval.setCurrentIndex(best_idx)
+
         btn_refresh = QPushButton("Atualizar lista")
         btn_refresh.setCursor(Qt.PointingHandCursor)
         btn_refresh.setStyleSheet("text-align: center; padding: 6px 12px;")
@@ -1194,13 +1255,33 @@ class RealtimePickerDialog(QDialog):
         opt_row.addWidget(btn_refresh)
         root.addLayout(opt_row)
 
+        layout_row = QHBoxLayout()
+        layout_row.setSpacing(10)
+        ly_lbl = QLabel("Formato das caixas:")
+        ly_lbl.setStyleSheet("color: rgb(200, 210, 235); font-size: 9.5pt;")
+        self.combo_layout = QComboBox()
+        self.combo_layout.addItem("Em cascata (sem sobreposição)", "cascade")
+        self.combo_layout.addItem("Caixa grande única", "unified")
+        self.combo_layout.setCurrentIndex(1 if self.selected_layout == "unified" else 0)
+        layout_row.addWidget(ly_lbl)
+        layout_row.addWidget(self.combo_layout, 1)
+        root.addLayout(layout_row)
+
+        self.chk_region = QCheckBox("Selecionar área específica da tela/app (recomendado)")
+        self.chk_region.setChecked(self.select_region)
+        self.chk_region.setCursor(Qt.PointingHandCursor)
+        root.addWidget(self.chk_region)
+
         btn_row = QHBoxLayout()
         btn_row.setSpacing(10)
         btn_cancel = QPushButton("Cancelar")
         btn_cancel.setCursor(Qt.PointingHandCursor)
         btn_cancel.setStyleSheet("text-align: center;")
         btn_cancel.clicked.connect(self.reject)
-        self.btn_start = QPushButton("Iniciar tempo real")
+        self.btn_start = QPushButton("Próximo: selecionar área" if self.select_region else "Iniciar tempo real")
+        self.chk_region.toggled.connect(
+            lambda checked: self.btn_start.setText("Próximo: selecionar área" if checked else "Iniciar tempo real")
+        )
         self.btn_start.setObjectName("PrimaryBtn")
         self.btn_start.setCursor(Qt.PointingHandCursor)
         self.btn_start.setStyleSheet(
@@ -1267,22 +1348,168 @@ class RealtimePickerDialog(QDialog):
             return
         self.selected_target = t
         self.selected_interval = float(self.combo_interval.currentData() or 3.0)
+        self.selected_layout = str(self.combo_layout.currentData() or "cascade")
+        self.select_region = bool(self.chk_region.isChecked())
         self.accept()
+
+
+# --------------------------------------------------------------------------- seletor de área (arrastar mouse)
+class RegionSelectorOverlay(QWidget):
+    """Overlay translúcido para o usuário arrastar e selecionar a área de tradução."""
+
+    region_selected = Signal(object)  # QRect lógico relativo ao alvo (ou None se cancelado)
+
+    def __init__(self, target_rect: QRect, target_label: str = "", hint_rect: Optional[QRect] = None):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setCursor(Qt.CrossCursor)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setWindowTitle("Tradutor — selecionar área")
+        self.setGeometry(target_rect)
+        self._target_label = target_label
+        # Região local onde centralizar a pílula de instruções (útil com múltiplos monitores)
+        self._hint_rect = QRect(hint_rect) if hint_rect is not None else QRect(0, 0, target_rect.width(), target_rect.height())
+        self._origin: Optional[QPoint] = None
+        self._current: Optional[QPoint] = None
+        self._finished = False
+
+    def _selection_rect(self) -> QRect:
+        if self._origin is None or self._current is None:
+            return QRect()
+        return QRect(self._origin, self._current).normalized().intersected(self.rect())
+
+    def paintEvent(self, e):  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        sel = self._selection_rect()
+
+        # Dim fora da seleção com recorte limpo dentro da área escolhida
+        dim = QPainterPath()
+        dim.addRect(QRectF(self.rect()))
+        if not sel.isEmpty():
+            hole = QPainterPath()
+            hole.addRect(QRectF(sel))
+            dim = dim.subtracted(hole)
+        p.fillPath(dim, QColor(6, 8, 16, 128))
+
+        # Borda sutil em volta do monitor/janela alvo
+        p.setPen(QPen(QColor(0, 229, 255, 85), 2.0, Qt.DashLine))
+        p.setBrush(Qt.NoBrush)
+        p.drawRect(QRectF(self.rect()).adjusted(1, 1, -1, -1))
+
+        # Retângulo selecionado
+        if not sel.isEmpty():
+            p.setPen(QPen(ACCENT, 2.2))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(QRectF(sel).adjusted(0.5, 0.5, -0.5, -0.5))
+            # Cantos reforçados
+            c_len = min(18, sel.width() // 3, sel.height() // 3)
+            if c_len >= 6:
+                p.setPen(QPen(QColor(0, 255, 190), 3.2))
+                for (cx, cy, dx, dy) in (
+                    (sel.left(), sel.top(), 1, 1),
+                    (sel.right(), sel.top(), -1, 1),
+                    (sel.left(), sel.bottom(), 1, -1),
+                    (sel.right(), sel.bottom(), -1, -1),
+                ):
+                    p.drawLine(cx, cy, cx + c_len * dx, cy)
+                    p.drawLine(cx, cy, cx, cy + c_len * dy)
+            # Badge de dimensões
+            dim_txt = f"{sel.width()} \u00d7 {sel.height()} px"
+            f = ui_font(9.5, bold=True)
+            fm = QFontMetrics(f)
+            bw = fm.horizontalAdvance(dim_txt) + 18
+            bh = 26
+            bx = max(8, min(sel.left(), self.width() - bw - 8))
+            by = sel.top() - bh - 8 if sel.top() >= bh + 12 else min(self.height() - bh - 8, sel.bottom() + 8)
+            badge = QRectF(bx, by, bw, bh)
+            p.setPen(QPen(ACCENT, 1.0))
+            p.setBrush(QColor(12, 14, 24, 238))
+            p.drawRoundedRect(badge, 6, 6)
+            p.setFont(f)
+            p.setPen(QColor(240, 245, 255))
+            p.drawText(badge, Qt.AlignCenter, dim_txt)
+
+        # Pílula de instruções no topo central do monitor principal
+        prefix = f"{self._target_label}  \u2022  " if self._target_label else ""
+        hint = f"{prefix}Arraste o mouse para selecionar a caixa de tradução  \u2022  Esc = cancelar"
+        hf = ui_font(10.0, bold=True)
+        hfm = QFontMetrics(hf)
+        hr = self._hint_rect
+        hw = min(hr.width() - 24, hfm.horizontalAdvance(hint) + 34)
+        hh = 36
+        hrect = QRectF(hr.x() + (hr.width() - hw) / 2, hr.y() + 18, hw, hh)
+        p.setPen(QPen(ACCENT, 1.2))
+        p.setBrush(QColor(12, 14, 24, 238))
+        p.drawRoundedRect(hrect, hh / 2, hh / 2)
+        p.setFont(hf)
+        p.setPen(QColor(235, 242, 255))
+        p.drawText(hrect, Qt.AlignCenter, hint)
+        p.end()
+
+    def _finish(self, rect: Optional[QRect]) -> None:
+        if self._finished:
+            return
+        self._finished = True
+        self.hide()
+        self.region_selected.emit(rect)
+        self.deleteLater()
+
+    def mousePressEvent(self, e):  # noqa: N802
+        if e.button() == Qt.RightButton:
+            self._finish(None)
+            return
+        if e.button() == Qt.LeftButton:
+            self._origin = e.position().toPoint()
+            self._current = self._origin
+            self.update()
+
+    def mouseMoveEvent(self, e):  # noqa: N802
+        if self._origin is not None:
+            self._current = e.position().toPoint()
+            self.update()
+
+    def mouseReleaseEvent(self, e):  # noqa: N802
+        if e.button() == Qt.LeftButton and self._origin is not None:
+            self._current = e.position().toPoint()
+            sel = self._selection_rect()
+            if sel.width() >= 30 and sel.height() >= 20:
+                self._finish(sel)
+            else:
+                # Clique curto sem arrastar limpa a seleção para tentar de novo
+                self._origin = None
+                self._current = None
+                self.update()
+
+    def keyPressEvent(self, e):  # noqa: N802
+        if e.key() == Qt.Key_Escape:
+            self._finish(None)
+        elif e.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self._finish(self.rect())
+        else:
+            super().keyPressEvent(e)
 
 
 # --------------------------------------------------------------------------- caixas flutuantes (tempo real)
 class FloatingBlocksOverlay(QWidget):
     """Canvas transparente e click-through que desenha caixas de texto traduzido
-    exatamente sobre a posição de cada palavra/frase (sem imagens na memória)."""
+    em cascata (sem sobreposição) ou em uma caixa grande única (sem imagens na memória)."""
 
-    def __init__(self, opacity: float = 0.94):
+    GAP = 7.0
+
+    def __init__(self, opacity: float = 0.96, layout_mode: str = "exact"):
         super().__init__(None, HUD_FLAGS | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setFocusPolicy(Qt.NoFocus)
         self.setWindowTitle("Tradutor — caixas em tempo real")
         self.opacity = max(0.25, min(1.0, float(opacity)))
+        self.layout_mode = layout_mode if layout_mode in ("exact", "cascade", "unified") else "exact"
         self._blocks: list[tuple[str, QRect]] = []  # (texto_traduzido, rect local ao overlay)
+
+    def set_layout_mode(self, mode: str) -> None:
+        self.layout_mode = mode if mode in ("exact", "cascade", "unified") else "exact"
+        self.update()
 
     def set_blocks(self, blocks: list[tuple[str, QRect]], screen, screen_rect: QRect) -> None:
         """Recebe lista de (texto_traduzido, QRect lógico global) e o retângulo do alvo."""
@@ -1296,6 +1523,7 @@ class FloatingBlocksOverlay(QWidget):
             if not text:
                 continue
             local_blocks.append((text, QRect(r.x() - ox, r.y() - oy, max(20, r.width()), max(18, r.height()))))
+        local_blocks.sort(key=lambda item: (item[1].y(), item[1].x()))
         self._blocks = local_blocks
         if not self._blocks:
             self.clear()
@@ -1311,23 +1539,24 @@ class FloatingBlocksOverlay(QWidget):
         self.hide()
         self.update()
 
-    def _fit_font_and_rect(self, text: str, box: QRect) -> tuple[QFont, QRectF]:
+    def _fit_single(self, text: str, box: QRect, font_scale: float = 1.0) -> tuple[QFont, QRectF]:
         """Calcula fonte legível e caixa ajustada para caber a tradução sem sair da tela."""
-        pad_x, pad_y = 12, 8
-        max_w = max(box.width() + 24, min(self.width() - 12, max(220, int(box.width() * 1.15))))
-        max_h = max(box.height() + 22, min(self.height() - 12, int(box.height() * 1.9)))
+        pad_x, pad_y = 12, 7
+        max_w = max(box.width() + 24, min(self.width() - 12, max(220, int(box.width() * 1.2))))
+        max_h = max(box.height() + 18, min(self.height() - 12, int(box.height() * 1.85)))
         inner_w = max(40, max_w - pad_x * 2)
 
-        # Fonte confortável e proporcional à altura da caixa original
         if box.height() >= 90:
-            start_pt = min(20.0, max(14.0, box.height() * 0.16))
+            start_pt = min(19.0, max(13.0, box.height() * 0.16))
         elif box.height() >= 55:
-            start_pt = min(17.0, max(12.5, box.height() * 0.23))
+            start_pt = min(16.0, max(11.5, box.height() * 0.23))
         else:
-            start_pt = max(9.5, min(16.0, box.height() * 0.52))
-        chosen_font = ui_font(10.0, bold=True)
-        chosen_br = QRect(0, 0, inner_w, 24)
-        for pt_i in range(int(start_pt * 2), 16, -1):
+            start_pt = max(9.5, min(15.0, box.height() * 0.5))
+        start_pt = max(8.0, start_pt * font_scale)
+
+        chosen_font = ui_font(max(8.0, 9.5 * font_scale), bold=True)
+        chosen_br = QRect(0, 0, inner_w, 22)
+        for pt_i in range(int(start_pt * 2), 15, -1):
             pt = pt_i / 2.0
             f = ui_font(pt, bold=True)
             fm = QFontMetrics(f)
@@ -1340,11 +1569,137 @@ class FloatingBlocksOverlay(QWidget):
             fm = QFontMetrics(chosen_font)
             chosen_br = fm.boundingRect(QRect(0, 0, inner_w, 2000), Qt.TextWordWrap | Qt.AlignLeft, text)
 
-        w = max(box.width() + 12, min(max_w, chosen_br.width() + pad_x * 2 + 6))
-        h = max(box.height() + 12, chosen_br.height() + pad_y * 2 + 4)
+        w = max(min(max_w, box.width() + 12), min(max_w, chosen_br.width() + pad_x * 2 + 6))
+        h = max(24, min(self.height() - 8, chosen_br.height() + pad_y * 2 + 4))
         x = max(4, min(box.x() - 6, self.width() - w - 4))
-        y = max(4, min(box.y() - 6, self.height() - h - 4))
+        y = max(4, min(box.y() - 4, self.height() - h - 4))
         return chosen_font, QRectF(x, y, w, h)
+
+    def _layout_cascade(self) -> list[tuple[str, QFont, QRectF]]:
+        """Posiciona as caixas em cascata garantindo ZERO sobreposição entre elas."""
+        gap = self.GAP
+        avail_h = max(40.0, float(self.height() - 8))
+
+        for scale in (1.0, 0.9, 0.8, 0.72):
+            placed: list[tuple[str, QFont, QRectF]] = []
+            overflow = False
+            for text, box in self._blocks:
+                font, rect = self._fit_single(text, box, font_scale=scale)
+                # Empurra para baixo até não colidir com nenhuma caixa já posicionada
+                moved = True
+                iters = 0
+                while moved and iters < 30:
+                    moved = False
+                    iters += 1
+                    for _, _, other in placed:
+                        # Checa sobreposição horizontal e vertical (com margem de segurança)
+                        if rect.right() > other.left() - 2 and rect.left() < other.right() + 2:
+                            if rect.bottom() > other.top() - gap and rect.top() < other.bottom() + gap:
+                                rect.moveTop(other.bottom() + gap)
+                                moved = True
+                if rect.bottom() > self.height() - 4:
+                    overflow = True
+                placed.append((text, font, rect))
+
+            if not overflow:
+                return placed
+
+            # Se a pilha passou do fundo, tenta deslocar todas para cima em bloco mantendo o espaçamento
+            if placed:
+                max_bottom = max(r.bottom() for _, _, r in placed)
+                shift = max_bottom - (self.height() - 4)
+                min_top = min(r.top() for _, _, r in placed)
+                if shift <= min_top - 4:
+                    return [(t, f, r.translated(0, -shift)) for t, f, r in placed]
+
+            # Se ainda excede a altura disponível, reduz a fonte na próxima iteração (se houver)
+            total_h = sum(r.height() for _, _, r in placed) + gap * max(0, len(placed) - 1)
+            if total_h <= avail_h and placed:
+                # Reempilha do topo em cascata estrita
+                y_cur = 4.0
+                out: list[tuple[str, QFont, QRectF]] = []
+                for t, f, r in placed:
+                    nr = QRectF(r.x(), y_cur, r.width(), r.height())
+                    out.append((t, f, nr))
+                    y_cur += nr.height() + gap
+                return out
+
+        # Último recurso: empilha tudo compacto do topo sem sobreposição
+        y_cur = 4.0
+        final: list[tuple[str, QFont, QRectF]] = []
+        for t, f, r in placed:
+            nr = QRectF(r.x(), y_cur, r.width(), r.height())
+            final.append((t, f, nr))
+            y_cur += nr.height() + 4.0
+        return final
+
+    def _layout_unified(self) -> list[tuple[str, QFont, QRectF]]:
+        """Agrupa todas as traduções da região em uma única caixa grande organizada."""
+        joined = "\n\n".join(text for text, _ in self._blocks)
+        pad_x, pad_y = 18, 12
+        max_w = max(180, self.width() - 16)
+        max_h = max(60, self.height() - 16)
+        inner_w = max(80, max_w - pad_x * 2)
+
+        chosen_font = ui_font(10.0, bold=True)
+        chosen_br = QRect(0, 0, inner_w, 30)
+        for pt_i in range(30, 15, -1):  # 15pt .. 8pt
+            f = ui_font(pt_i / 2.0, bold=True)
+            fm = QFontMetrics(f)
+            br = fm.boundingRect(QRect(0, 0, inner_w, 4000), Qt.TextWordWrap | Qt.AlignLeft, joined)
+            if br.height() + pad_y * 2 <= max_h:
+                chosen_font = f
+                chosen_br = br
+                break
+        else:
+            fm = QFontMetrics(chosen_font)
+            chosen_br = fm.boundingRect(QRect(0, 0, inner_w, 4000), Qt.TextWordWrap | Qt.AlignLeft, joined)
+
+        w = min(max_w, max(220, chosen_br.width() + pad_x * 2 + 8))
+        h = min(max_h, max(44, chosen_br.height() + pad_y * 2 + 6))
+        x = (self.width() - w) / 2.0
+        y = max(6.0, min(self._blocks[0][1].y(), self.height() - h - 6.0))
+        return [(joined, chosen_font, QRectF(x, y, w, h))]
+
+    def _layout_exact(self) -> list[tuple[str, QFont, QRectF]]:
+        """Mantém cada tradução na coordenada exata da escrita original,
+        reduzindo a fonte o quanto precisar para preencher sem vazar."""
+        placed: list[tuple[str, QFont, QRectF]] = []
+        for text, box in self._blocks:
+            bw = max(18, box.width())
+            bh = max(14, box.height())
+            pad_l = 8 if bw >= 50 else 3
+            pad_r = 5 if bw >= 50 else 2
+            pad_y = 2 if bh >= 24 else 1
+            inner_w = max(10, bw - pad_l - pad_r)
+            inner_h = max(10, bh - pad_y * 2)
+
+            # Começa em tamanho confortável e vai reduzindo em passos de 0.5pt até caber exato
+            if bh >= 90:
+                start_pt = min(22.0, bh * 0.24)
+            elif bh >= 45:
+                start_pt = min(19.0, bh * 0.36)
+            else:
+                start_pt = min(16.0, max(9.0, bh * 0.68))
+
+            chosen_font = ui_font(5.5, bold=True)
+            for pt_i in range(max(12, int(start_pt * 2)), 10, -1):  # até 5.5pt
+                f = ui_font(pt_i / 2.0, bold=True)
+                fm = QFontMetrics(f)
+                br = fm.boundingRect(QRect(0, 0, inner_w, 10000), Qt.TextWordWrap | Qt.AlignLeft, text)
+                if br.height() <= inner_h + 1 and br.width() <= inner_w + 1:
+                    chosen_font = f
+                    break
+
+            placed.append((text, chosen_font, QRectF(float(box.x()), float(box.y()), float(bw), float(bh))))
+        return placed
+
+    def _compute_layout(self) -> list[tuple[str, QFont, QRectF]]:
+        if self.layout_mode == "exact":
+            return self._layout_exact()
+        if self.layout_mode == "unified":
+            return self._layout_unified()
+        return self._layout_cascade()
 
     def paintEvent(self, e):  # noqa: N802
         if not self._blocks:
@@ -1353,27 +1708,36 @@ class FloatingBlocksOverlay(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.TextAntialiasing)
 
-        for text, box in self._blocks:
-            font, rect = self._fit_font_and_rect(text, box)
-            radius = 8.0
-            # Sombra suave para destacar sobre qualquer fundo de jogo
+        is_exact = (self.layout_mode == "exact")
+        for text, font, rect in self._compute_layout():
+            radius = 4.0 if (is_exact and rect.height() < 28) else 7.0
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(0, 0, 0, 140))
-            p.drawRoundedRect(rect.translated(0, 2), radius, radius)
+            if not is_exact:
+                p.setBrush(QColor(0, 0, 0, 145))
+                p.drawRoundedRect(rect.translated(0, 2), radius, radius)
 
-            # Fundo escuro sólido/bem opaco para cobrir o texto original por completo
             p.setBrush(QColor(12, 14, 24, 248))
-            p.setPen(QPen(QColor(0, 229, 255, 165), 1.3))
+            p.setPen(QPen(QColor(0, 229, 255, 140), 1.0))
             p.drawRoundedRect(rect, radius, radius)
 
-            # Barra de destaque à esquerda
-            accent_rect = QRectF(rect.left() + 2.0, rect.top() + 6, 3.2, max(8.0, rect.height() - 12))
-            p.setPen(Qt.NoPen)
-            p.setBrush(ACCENT)
-            p.drawRoundedRect(accent_rect, 1.6, 1.6)
+            if is_exact:
+                accent_w = 2.0 if rect.width() >= 40 else 0.0
+                if accent_w > 0:
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(ACCENT)
+                    p.drawRoundedRect(QRectF(rect.left() + 1.0, rect.top() + 2.0, accent_w, max(4.0, rect.height() - 4.0)), 1.0, 1.0)
+                pad_l = 8 if rect.width() >= 50 else 2
+                pad_r = 4 if rect.width() >= 50 else 2
+                pad_y = 1 if rect.height() < 24 else 2
+                text_rect = rect.adjusted(pad_l, pad_y, -pad_r, -pad_y)
+            else:
+                accent_rect = QRectF(rect.left() + 2.0, rect.top() + 6, 3.2, max(8.0, rect.height() - 12))
+                p.setPen(Qt.NoPen)
+                p.setBrush(ACCENT)
+                p.drawRoundedRect(accent_rect, 1.6, 1.6)
+                pad_l = 16 if self.layout_mode == "unified" else 13
+                text_rect = rect.adjusted(pad_l, 6, -11, -6)
 
-            # Texto traduzido nítido
-            text_rect = rect.adjusted(13, 5, -10, -5)
             p.setFont(font)
             p.setPen(QColor(244, 247, 255))
             p.drawText(text_rect, Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignVCenter, text)

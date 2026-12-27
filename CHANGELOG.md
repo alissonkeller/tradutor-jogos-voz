@@ -1,5 +1,15 @@
 # Histórico de Versões — Tradutor de Jogos por Voz
 
+## v0.3.0 — 2026-12-26
+- **Seleção direta da área no tempo real** (`RegionSelectorOverlay`): removida a etapa intermediária de escolher monitor/aplicativo; ao ativar a tradução simultânea, abre direto um seletor translúcido cobrindo todos os monitores (com pílula de instruções centralizada no monitor principal).
+- **Tradução na coordenada exata (`realtime_layout = "exact"`, novo padrão)**: cada caixa traduzida permanece exatamente no `(x, y, largura, altura)` da escrita original, reduzindo a fonte automaticamente (até `5.5 pt`) para caber sem vazar nem sobrepor outras falas. (Os modos `"cascade"` e `"unified"` também continuam disponíveis em `config.json`.)
+- **OCR simultâneo corrigido e muito mais preciso** (`tradutor/realtime_ocr.py`):
+  - Pré-processamento automático **escuro → claro** (upscale `2×` LANCZOS até `1600×1000` / `3×` em faixas pequenas + `invert` + `autocontrast` em fundos escuros).
+  - Filtro estrito anti-alucinação CJK (`_is_genuine_cjk`), eliminando definitivamente a mistura de caracteres japoneses/romanos (`に`, `え`, `ⅲ`, `Ⅱ`, `封`, `炉`) sobre textos em inglês ou português.
+  - Tradução separada por idioma com separador seguro (`===SEP9482===`) e filtro para não retraduzir textos que já estão em português.
+- **Seletor rápido `"Idioma na tela:"` no painel** (`TaskbarWindow`): escolha entre `Automático`, `Inglês`, `Japonês`, `Espanhol`, `Coreano` ou `Chinês` com 1 clique, aplicado imediatamente no tempo real.
+- Suporte a captura por região relativa à janela (`kind="region"` com `parent_hwnd` + `rel_bbox`) em `capture.py`.
+
 ## v0.2.1 — 2026-12-26
 - **Correção no atualizador em repositório privado**: agora lê automaticamente a credencial do Windows **Git Credential Manager** (`git credential fill`, modo não-interativo, somente em RAM) quando o `Tradutor.exe` roda fora do shell do Antigravity (onde `GH_TOKEN` não existe).
 - **HUD**: adicionado o texto **"Buscar Atualizações"** ao lado do ícone de atualização no cabeçalho do painel de controle (`TaskbarWindow`).

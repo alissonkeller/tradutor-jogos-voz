@@ -259,8 +259,11 @@ class TradutorApp:
                         continue
                     warned_black = False
 
+                    cur_sl = getattr(self.config, "source_lang", "auto")
+                    cur_tl = getattr(self.config, "target_lang", "pt")
+                    txt_tr.set_languages(cur_sl, cur_tl)
                     moved = (bbox != last_bbox)
-                    if not first and last_frame is not None and not moved:
+                    if not first and last_frame is not None and not moved and getattr(self, "_last_rt_sl", None) == cur_sl:
                         diff = frame_difference(last_frame, img)
                         if diff < threshold:
                             self.bus.publish(
@@ -276,13 +279,14 @@ class TradutorApp:
                         state=events.STATE_TRANSLATING,
                         message=f"Tempo real: lendo {label}…",
                     )
-                    lines = ocr.recognize(img, getattr(self.config, "source_lang", "auto"))
+                    lines = ocr.recognize(img, cur_sl)
                     groups = group_ocr_lines(lines)
                     blocks = txt_tr.translate_lines(groups, origin=(bbox[0], bbox[1]))
                     elapsed = time.monotonic() - t_start
                     last_frame = img
                     last_bbox = bbox
                     last_blocks = blocks
+                    self._last_rt_sl = cur_sl
                     first = False
 
                     if not self._rt_stop.is_set():

@@ -19,6 +19,7 @@ from .widgets import (
     STATE_COLORS,
     FloatingBlocksOverlay,
     RealtimePickerDialog,
+    RegionSelectorOverlay,
     ResultOverlay,
     StatusPill,
     TaskbarWindow,
@@ -73,12 +74,17 @@ class Hud(QObject):
             auto_hide_seconds=float(cfg("hud_auto_hide_seconds", 0) or 0),
             pill_corner=corner,
         )
-        self.floating_blocks = FloatingBlocksOverlay(opacity=float(cfg("hud_opacity", 0.95) or 0.95))
+        self.floating_blocks = FloatingBlocksOverlay(
+            opacity=float(cfg("hud_opacity", 0.96) or 0.96),
+            layout_mode=str(cfg("realtime_layout", "exact") or "exact"),
+        )
+        self._region_selector: RegionSelectorOverlay | None = None
         self.taskbar_win = TaskbarWindow(
             self.icon,
             hotkey_translate=hk_tr,
             hotkey_toggle_hud=hk_tg,
             version=__version__,
+            source_lang=str(cfg("source_lang", "auto") or "auto"),
         )
         self.taskbar_win.translate_requested.connect(lambda: self.bus.publish(ev.COMMAND, name=ev.CMD_TRANSLATE))
         self.taskbar_win.toggle_realtime_requested.connect(self.toggle_realtime)
@@ -88,6 +94,7 @@ class Hud(QObject):
         self.taskbar_win.toggle_mode_requested.connect(self.overlay.toggle_mode)
         self.taskbar_win.open_captures_requested.connect(self._open_captures)
         self.taskbar_win.check_update_requested.connect(self.check_for_updates)
+        self.taskbar_win.source_lang_changed.connect(self._on_source_lang_changed)
         self.taskbar_win.quit_requested.connect(self._quit_from_ui)
         self.overlay.mode_changed.connect(self._on_mode_changed)
         self.overlay.save_requested.connect(lambda: self.bus.publish(ev.COMMAND, name=ev.CMD_SAVE_LAST))
@@ -219,24 +226,66 @@ class Hud(QObject):
         if self._rt_active:
             self.bus.publish(ev.COMMAND, name=ev.CMD_STOP_REALTIME)
             return
-        if self._picker is not None and self._picker.isVisible():
-            self._picker.raise_()
-            self._picker.activateWindow()
+        if self._region_selector is not None:
+            self._region_selector.raise_()
+            self._region_selector.activateWindow()
             return
-        default_iv = float(getattr(self.config, "realtime_interval_seconds", 3.0) or 3.0)
-        dlg = RealtimePickerDialog(self.icon, default_interval=default_iv)
-        winutil.exclude_from_capture(dlg, self.exclude_capture)
-        self._picker = dlg
-        try:
-            if dlg.exec() == RealtimePickerDialog.Accepted and dlg.selected_target is not None:
-                self.bus.publish(
-                    ev.COMMAND,
-                    name=ev.CMD_START_REALTIME,
-                    target=dlg.selected_target,
-                    interval=dlg.selected_interval,
-                )
-        finally:
-            self._picker = None
+
+        interval = float(getattr(self.config, "realtime_interval_seconds", 3.0) or 3.0)
+        layout_mode = str(getattr(self.config, "realtime_layout", "exact") or "exact")
+        self.floating_blocks.set_layout_mode(layout_mode)
+
+        # Cobre todos os monitores (desktop virtual) para o usuário arrastar direto a caixa
+        screens = QGuiApplication.screens()
+        primary = QGuiApplication.primaryScreen()
+        from PySide6.QtCore import QRect
+
+        virt_rect = QRect()
+        for s in screens:
+            virt_rect = virt_rect.united(s.geometry()) if not virt_rect.isEmpty() else QRect(s.geometry())
+        prim_g = primary.geometry() if primary is not None else virt_rect
+        hint_local = QRect(prim_g.x() - virt_rect.x(), prim_g.y() - virt_rect.y(), prim_g.width(), prim_g.height())
+
+        # Minimiza o painel temporariamente para não cobrir a área a selecionar
+        if self.taskbar_win.isVisible() and not self.taskbar_win.isMinimized():
+            self.taskbar_win.showMinimized()
+
+        selector = RegionSelectorOverlay(virt_rect, hint_rect=hint_local)
+        winutil.exclude_from_capture(selector, self.exclude_capture)
+        self._region_selector = selector
+
+        def _on_selected(sel_local):
+            self._region_selector = None
+            if sel_local is None:
+                self._on_status(ev.STATE_IDLE, "Seleção de área cancelada")
+                return
+            # Converte do retângulo lógico global para px físicos no monitor selecionado
+            gx = virt_rect.x() + sel_local.x()
+            gy = virt_rect.y() + sel_local.y()
+            center = QRect(gx, gy, sel_local.width(), sel_local.height()).center()
+            scr = QGuiApplication.screenAt(center) or primary
+            dpr = float(scr.devicePixelRatio() or 1.0)
+            sg = scr.geometry()
+            # Busca origem física real do monitor via EnumDisplayMonitors quando disponível
+            native = winutil._monitor_rects().get(scr.name())
+            ox_phys = native[0] if native else sg.x()
+            oy_phys = native[1] if native else sg.y()
+            px = ox_phys + round((gx - sg.x()) * dpr)
+            py = oy_phys + round((gy - sg.y()) * dpr)
+            pw = max(30, round(sel_local.width() * dpr))
+            ph = max(20, round(sel_local.height() * dpr))
+            chosen_target = {
+                "kind": "region",
+                "bbox": (px, py, pw, ph),
+                "title": f"Área {pw}\u00d7{ph}",
+                "label": f"Área {pw}\u00d7{ph}",
+            }
+            self.bus.publish(ev.COMMAND, name=ev.CMD_START_REALTIME, target=chosen_target, interval=interval)
+
+        selector.region_selected.connect(_on_selected)
+        selector.show()
+        selector.raise_()
+        selector.activateWindow()
 
     def _on_error(self, message: str) -> None:
         self.pill.set_state(ev.STATE_ERROR, message)
@@ -283,6 +332,17 @@ class Hud(QObject):
             except Exception:
                 pass
 
+    def _on_source_lang_changed(self, lang: str) -> None:
+        if self.config is not None:
+            try:
+                setattr(self.config, "source_lang", lang)
+                from tradutor.config import save_config
+                save_config(self.config)
+            except Exception:
+                pass
+        labels = {"auto": "Automático", "en": "Inglês", "ja": "Japonês", "es": "Espanhol", "ko": "Coreano", "zh-CN": "Chinês"}
+        self._on_status(ev.STATE_IDLE, f"Idioma definido: {labels.get(lang, lang)}")
+
     # ------------------------------------------------------------------ bandeja
     def _setup_tray(self, cfg) -> None:
         self.tray = None
@@ -305,7 +365,7 @@ class Hud(QObject):
 
         act("Abrir painel de controle", self.taskbar_win.restore_panel)
         act("Traduzir agora", lambda: self.bus.publish(ev.COMMAND, name=ev.CMD_TRANSLATE), str(hk_tr or ""))
-        self._act_realtime = act("Traduzir em tempo real…", self.toggle_realtime)
+        self._act_realtime = act("Traduzir em tempo real (selecionar área)…", self.toggle_realtime)
         act("Repetir última", lambda: self.bus.publish(ev.COMMAND, name=ev.CMD_REPEAT))
         act("Salvar última tradução", lambda: self.bus.publish(ev.COMMAND, name=ev.CMD_SAVE_LAST))
         act("Mostrar/Esconder HUD", self.toggle_hud, str(hk_tg or ""))
@@ -466,6 +526,9 @@ class Hud(QObject):
         self._unsubscribe()
         if self.tray is not None:
             self.tray.hide()
+        if self._region_selector is not None:
+            self._region_selector.hide()
+            self._region_selector = None
         self.taskbar_win.force_close()
         self.floating_blocks.clear()
         self.overlay.hide()

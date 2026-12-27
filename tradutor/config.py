@@ -107,6 +107,8 @@ class Config:
     # Tempo real
     realtime_interval_seconds: float = 3.0
     realtime_diff_threshold: float = 3.0  # diferença média mínima (0..255) para retraduzir
+    realtime_layout: str = "exact"        # "exact" (coordenada exata + fonte reduzida) | "cascade" | "unified"
+    realtime_select_region: bool = True   # abre seleção direta da área ao iniciar tempo real
 
     # Tradução
     source_lang: str = "auto"

@@ -227,7 +227,28 @@ class ScreenCapturer:
 
     def _resolve_bbox(self, sct, target: Optional[dict] = None) -> Bbox:
         bbox: Optional[Bbox] = None
-        if target is not None and target.get("kind") == "window":
+        if target is not None and target.get("kind") == "region":
+            parent_hwnd = target.get("parent_hwnd")
+            rel = target.get("rel_bbox")
+            if parent_hwnd and rel:
+                hwnd = int(parent_hwnd)
+                user32 = ctypes.windll.user32
+                if not user32.IsWindow(wintypes.HWND(hwnd)):
+                    raise WindowUnavailableError("A janela selecionada foi fechada.", closed=True)
+                if user32.IsIconic(wintypes.HWND(hwnd)):
+                    raise WindowUnavailableError("A janela selecionada está minimizada.", closed=False)
+                wb = window_bbox(hwnd)
+                if wb is None:
+                    raise WindowUnavailableError("Não foi possível obter a área da janela.", closed=False)
+                rx, ry, rw, rh = (int(v) for v in rel)
+                abs_box = (wb[0] + rx, wb[1] + ry, rw, rh)
+            else:
+                bx, by, bw, bh = (int(v) for v in target["bbox"])
+                abs_box = (bx, by, bw, bh)
+            bbox = _clip_to_virtual_screen(sct, abs_box)
+            if bbox[2] < 30 or bbox[3] < 20:
+                raise WindowUnavailableError("A área selecionada está fora da área visível.", closed=False)
+        elif target is not None and target.get("kind") == "window":
             hwnd = int(target["hwnd"])
             user32 = ctypes.windll.user32
             if not user32.IsWindow(wintypes.HWND(hwnd)):
