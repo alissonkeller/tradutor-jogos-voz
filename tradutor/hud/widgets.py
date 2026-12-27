@@ -133,6 +133,16 @@ def draw_icon(p: QPainter, kind: str, rect: QRectF, color: QColor, phase: float 
         p.setBrush(fill)
         p.setPen(Qt.NoPen)
         p.drawRoundedRect(r.adjusted(s * 0.1, s * 0.1, -s * 0.1, -s * 0.1), s * 0.03, s * 0.03)
+    elif kind == "update":  # duas setas circulares de atualização
+        r = QRectF(c.x() - s * 0.34, c.y() - s * 0.34, s * 0.68, s * 0.68)
+        p.drawArc(r, 25 * 16, 130 * 16)
+        p.drawArc(r, 205 * 16, 130 * 16)
+        # Ponta direita superior
+        p.drawLine(QPointF(c.x() + s * 0.31, c.y() - s * 0.14), QPointF(c.x() + s * 0.34, c.y() - s * 0.30))
+        p.drawLine(QPointF(c.x() + s * 0.31, c.y() - s * 0.14), QPointF(c.x() + s * 0.16, c.y() - s * 0.17))
+        # Ponta esquerda inferior
+        p.drawLine(QPointF(c.x() - s * 0.31, c.y() + s * 0.14), QPointF(c.x() - s * 0.34, c.y() + s * 0.30))
+        p.drawLine(QPointF(c.x() - s * 0.31, c.y() + s * 0.14), QPointF(c.x() - s * 0.16, c.y() + s * 0.17))
     elif kind == "save":  # disquete simples
         r = QRectF(rect.left() + s * 0.16, rect.top() + s * 0.16, s * 0.68, s * 0.68)
         p.drawRoundedRect(r, s * 0.08, s * 0.08)
@@ -852,12 +862,14 @@ class TaskbarWindow(QWidget):
     toggle_hud_requested = Signal()
     toggle_mode_requested = Signal()
     open_captures_requested = Signal()
+    check_update_requested = Signal()
     quit_requested = Signal()
 
-    def __init__(self, icon: QIcon, hotkey_translate: str = "", hotkey_toggle_hud: str = ""):
+    def __init__(self, icon: QIcon, hotkey_translate: str = "", hotkey_toggle_hud: str = "", version: str = ""):
         super().__init__(None, Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint)
         self.setObjectName("TaskbarWindow")
-        self.setWindowTitle("Tradutor de Jogos")
+        self.version = version
+        self.setWindowTitle(f"Tradutor de Jogos v{version}" if version else "Tradutor de Jogos")
         self.setWindowIcon(icon)
         self.setStyleSheet(PANEL_QSS)
         self.setFixedSize(390, 545)
@@ -879,11 +891,16 @@ class TaskbarWindow(QWidget):
         title_box.setSpacing(1)
         t = QLabel("Tradutor de Jogos")
         t.setObjectName("AppTitle")
-        sub = QLabel("Comando de voz + Google Tradutor (Imagens)")
+        sub_txt = f"v{version} \u00b7 Comando de voz + Google Tradutor" if version else "Comando de voz + Google Tradutor (Imagens)"
+        sub = QLabel(sub_txt)
         sub.setObjectName("AppSub")
         title_box.addWidget(t)
         title_box.addWidget(sub)
         hdr.addLayout(title_box, 1)
+        self.btn_update = IconButton("update", "Buscar atualizações no GitHub", accent=STATE_COLORS["done"])
+        self.btn_update.setFixedSize(32, 32)
+        self.btn_update.clicked.connect(self.check_update_requested.emit)
+        hdr.addWidget(self.btn_update, 0, Qt.AlignVCenter)
         root.addLayout(hdr)
 
         # Card de status
@@ -965,6 +982,22 @@ class TaskbarWindow(QWidget):
             self._voice_lbl.show()
         else:
             self._voice_lbl.hide()
+
+    def set_update_state(self, state: str, tooltip: str = "") -> None:
+        """Atualiza aparência do botão de atualização: 'idle', 'checking', 'available'."""
+        if state == "checking":
+            self.btn_update.setEnabled(False)
+            self.btn_update.accent = STATE_COLORS["translating"]
+            self.btn_update.setToolTip(tooltip or "Verificando atualizações…")
+        elif state == "available":
+            self.btn_update.setEnabled(True)
+            self.btn_update.accent = STATE_COLORS["done"]
+            self.btn_update.setToolTip(tooltip or "Nova atualização disponível!")
+        else:
+            self.btn_update.setEnabled(True)
+            self.btn_update.accent = STATE_COLORS["done"]
+            self.btn_update.setToolTip(tooltip or "Buscar atualizações no GitHub")
+        self.btn_update.update()
 
     def set_realtime_state(self, active: bool, target_label: str = "") -> None:
         self._rt_active = bool(active)

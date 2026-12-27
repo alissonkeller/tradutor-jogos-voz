@@ -4,14 +4,15 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QAction, QGuiApplication
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from tradutor import events as ev
+from tradutor import __version__, events as ev
 
 from . import winutil
 from .widgets import (
@@ -54,6 +55,7 @@ class Hud(QObject):
         self._visible = True
         self._quitting = False
         self._rt_active = False
+        self._updating = False
         self._picker: RealtimePickerDialog | None = None
 
         cfg = lambda name, default: getattr(config, name, default) if config is not None else default  # noqa: E731
@@ -72,7 +74,12 @@ class Hud(QObject):
             pill_corner=corner,
         )
         self.floating_blocks = FloatingBlocksOverlay(opacity=float(cfg("hud_opacity", 0.95) or 0.95))
-        self.taskbar_win = TaskbarWindow(self.icon, hotkey_translate=hk_tr, hotkey_toggle_hud=hk_tg)
+        self.taskbar_win = TaskbarWindow(
+            self.icon,
+            hotkey_translate=hk_tr,
+            hotkey_toggle_hud=hk_tg,
+            version=__version__,
+        )
         self.taskbar_win.translate_requested.connect(lambda: self.bus.publish(ev.COMMAND, name=ev.CMD_TRANSLATE))
         self.taskbar_win.toggle_realtime_requested.connect(self.toggle_realtime)
         self.taskbar_win.repeat_requested.connect(lambda: self.bus.publish(ev.COMMAND, name=ev.CMD_REPEAT))
@@ -80,6 +87,7 @@ class Hud(QObject):
         self.taskbar_win.toggle_hud_requested.connect(self.toggle_hud)
         self.taskbar_win.toggle_mode_requested.connect(self.overlay.toggle_mode)
         self.taskbar_win.open_captures_requested.connect(self._open_captures)
+        self.taskbar_win.check_update_requested.connect(self.check_for_updates)
         self.taskbar_win.quit_requested.connect(self._quit_from_ui)
         self.overlay.mode_changed.connect(self._on_mode_changed)
         self.overlay.save_requested.connect(lambda: self.bus.publish(ev.COMMAND, name=ev.CMD_SAVE_LAST))
@@ -147,6 +155,10 @@ class Hud(QObject):
                 saved = payload.get("path")
                 if saved and self.tray is not None and QSystemTrayIcon.supportsMessages():
                     self.tray.showMessage("Tradutor — imagem salva", f"Salva em:\n{saved}", QSystemTrayIcon.Information, 4000)
+            elif name == "_update_check_done":
+                self._handle_update_check_result(payload.get("info"))
+            elif name == "_update_install_done":
+                self._handle_update_install_result(bool(payload.get("ok")), str(payload.get("message", "")))
             elif name == ev.ERROR:
                 self._on_error(payload.get("message", "Erro desconhecido") or "Erro desconhecido")
             elif name == ev.COMMAND:
@@ -161,7 +173,7 @@ class Hud(QObject):
             # evita que o resultado anterior apareça no novo print (caso a exclusão falhe)
             self.overlay.dismiss()
         if self.tray is not None:
-            self.tray.setToolTip(f"Tradutor — {self.pill.message}")
+            self.tray.setToolTip(f"Tradutor v{__version__} — {self.pill.message}")
 
     def _on_translation(self, result, bbox, realtime: bool = False) -> None:
         if result is None:
@@ -300,12 +312,13 @@ class Hud(QObject):
         act("Alternar sobreposição/painel", self.overlay.toggle_mode)
         menu.addSeparator()
         act("Abrir pasta de capturas salvas", self._open_captures)
+        act(f"Buscar atualizações (v{__version__})", self.check_for_updates)
         menu.addSeparator()
         act("Sair", self._quit_from_ui)
         self._menu = menu
         menu.aboutToShow.connect(lambda: winutil.exclude_from_capture(menu, self.exclude_capture))
         self.tray.setContextMenu(menu)
-        self.tray.setToolTip("Tradutor — pronto")
+        self.tray.setToolTip(f"Tradutor v{__version__} — pronto")
         self.tray.activated.connect(self._on_tray_activated)
         self.tray.show()
 
@@ -339,6 +352,99 @@ class Hud(QObject):
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
         except Exception as exc:
             self._on_error(f"Não foi possível abrir {path}: {exc}")
+
+    # ------------------------------------------------------------------ atualizações GitHub
+    def check_for_updates(self) -> None:
+        if self._updating:
+            return
+        self._updating = True
+        self.taskbar_win.set_update_state("checking", "Buscando atualizações no GitHub…")
+        self._on_status(ev.STATE_TRANSLATING, "Buscando atualizações…")
+
+        def _worker():
+            from tradutor.updater import GITHUB_REPO, check_for_update
+
+            repo = str(getattr(self.config, "github_repo", GITHUB_REPO) or GITHUB_REPO)
+            info = check_for_update(current_version=__version__, repo=repo)
+            self._bridge.event.emit("_update_check_done", {"info": info})
+
+        threading.Thread(target=_worker, name="update-check", daemon=True).start()
+
+    def _handle_update_check_result(self, info) -> None:
+        self._updating = False
+        if info is None or info.error:
+            msg = info.error if info else "Não foi possível verificar atualizações."
+            self.taskbar_win.set_update_state("idle", "Buscar atualizações no GitHub")
+            self._on_error(msg)
+            return
+
+        if not info.has_update:
+            msg = f"Você já está na versão mais recente (v{info.current_version})"
+            self.taskbar_win.set_update_state("idle", msg)
+            self._on_status(ev.STATE_DONE, msg)
+            if self.tray is not None and QSystemTrayIcon.supportsMessages():
+                self.tray.showMessage("Tradutor — atualizado", msg, QSystemTrayIcon.Information, 3500)
+            return
+
+        self.taskbar_win.set_update_state("available", f"Nova versão disponível: v{info.remote_version}")
+        self.taskbar_win.restore_panel()
+        self._on_status(ev.STATE_IDLE, f"Nova versão disponível: v{info.remote_version}")
+        extra = f"\n\nNotas:\n{info.notes[:400]}" if info.notes else ""
+        reply = QMessageBox.question(
+            self.taskbar_win,
+            "Atualização disponível",
+            f"Há uma nova versão no GitHub!\n\n"
+            f"Instalada: v{info.current_version}\n"
+            f"Disponível: v{info.remote_version}{extra}\n\n"
+            f"Deseja baixar e instalar agora?\n(Suas configurações em config.json serão preservadas.)",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.Yes,
+        )
+        if reply != QMessageBox.Yes:
+            return
+
+        self._updating = True
+        self.taskbar_win.set_update_state("checking", f"Baixando v{info.remote_version}…")
+        self._on_status(ev.STATE_TRANSLATING, f"Baixando v{info.remote_version}…")
+
+        def _installer():
+            from tradutor.config import PROJECT_ROOT
+            from tradutor.updater import GITHUB_REPO, download_and_install_update
+
+            repo = str(getattr(self.config, "github_repo", GITHUB_REPO) or GITHUB_REPO)
+            ok, msg = download_and_install_update(
+                info,
+                PROJECT_ROOT,
+                repo=repo,
+                progress_cb=lambda m: self._bridge.event.emit(ev.STATUS, {"state": ev.STATE_TRANSLATING, "message": m}),
+            )
+            self._bridge.event.emit("_update_install_done", {"ok": ok, "message": msg})
+
+        threading.Thread(target=_installer, name="update-install", daemon=True).start()
+
+    def _handle_update_install_result(self, ok: bool, message: str) -> None:
+        self._updating = False
+        if not ok:
+            self.taskbar_win.set_update_state("idle", "Buscar atualizações no GitHub")
+            self._on_error(message)
+            QMessageBox.warning(self.taskbar_win, "Erro na atualização", message)
+            return
+
+        self.taskbar_win.set_update_state("idle", message)
+        self._on_status(ev.STATE_DONE, message)
+        reply = QMessageBox.question(
+            self.taskbar_win,
+            "Atualização concluída",
+            f"{message}\n\nDeseja reiniciar o Tradutor agora para aplicar as mudanças?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.Yes,
+        )
+        if reply == QMessageBox.Yes:
+            from tradutor.config import PROJECT_ROOT
+            from tradutor.updater import restart_app
+
+            restart_app(PROJECT_ROOT)
+            self._quit_from_ui()
 
     # ------------------------------------------------------------------ encerramento
     def _quit_from_ui(self) -> None:

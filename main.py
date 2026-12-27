@@ -20,7 +20,7 @@ from tradutor.capture import set_dpi_awareness
 
 set_dpi_awareness()
 
-from tradutor import events  # noqa: E402
+from tradutor import __version__, events  # noqa: E402
 from tradutor.config import load_config  # noqa: E402
 
 log = logging.getLogger("tradutor")
@@ -68,7 +68,8 @@ def main(argv: list[str] | None = None) -> int:
                 stream.reconfigure(encoding="utf-8", errors="replace")
             except Exception:
                 pass
-    p = argparse.ArgumentParser(description="Tradutor de jogos por voz (Google Tradutor Imagens)")
+    p = argparse.ArgumentParser(description=f"Tradutor de jogos por voz v{__version__} (Google Tradutor Imagens)")
+    p.add_argument("--version", action="version", version=f"Tradutor de Jogos v{__version__}")
     p.add_argument("--no-voice", action="store_true", help="desativa comando de voz (só atalhos)")
     p.add_argument("--no-hud", action="store_true", help="modo console: imprime eventos, Ctrl+C para sair")
     p.add_argument("--once", metavar="IMAGEM", help="traduz o arquivo de imagem, imprime o resultado e sai")
