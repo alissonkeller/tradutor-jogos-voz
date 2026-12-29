@@ -11,6 +11,7 @@
 ## Publicação automática no GitHub
 - Repositório remoto: `https://github.com/alissonkeller/tradutor-jogos-voz` (branch `main`, privado).
 - **Toda atualização concluída e verificada neste projeto deve ser enviada ao GitHub automaticamente** (`git status`, `git add`, `git commit` com mensagem clara em português citando a versão e `git push origin main`).
-- Nunca commitar arquivos ignorados ou locais (`.venv/`, `models/`, `browser_profile/`, `captures/`, `logs/`, `*.part`, `*.log`, `*.tmp`, tokens/credenciais).
-- Se o ícone (`tradutor/hud/assets/tradutor.ico`) ou o launcher (`launcher/TradutorLauncher.cs`) forem alterados, rode `build_exe.py` antes de commitar para manter `Tradutor.exe` sincronizado.
+- Nunca commitar arquivos ignorados ou locais (`.venv/`, `models/`, `browser_profile/`, `captures/`, `logs/`, `build/`, `dist/`, `releases/`, `*.part`, `*.log`, `*.tmp`, `/Tradutor.exe`, tokens/credenciais).
+- **Manter apenas a versão mais atualizada no GitHub**: ao publicar uma nova Release (`vX.Y.Z`) com o pacote standalone (`Tradutor-vX.Y.Z-windows.zip`), **apague as Releases e tags anteriores** para não deixar versões antigas acumuladas.
+- Se o ícone (`tradutor/hud/assets/tradutor.ico`) ou o launcher (`launcher/TradutorLauncher.cs`) forem alterados, rode `build_exe.py` localmente para manter `Tradutor.exe` sincronizado.
 - Em qualquer push que exigir credencial do plugin GitHub, use o `gh` do plugin (`C:\Users\aliss\.gemini\config\plugins\github\skills\github\scripts\gh.cmd` via API Git/Contents quando necessário) ou peça orientação se falhar.

@@ -1,5 +1,13 @@
 # Histórico de Versões — Tradutor de Jogos por Voz
 
+## v0.4.1 — 2026-12-28
+- **GitHub organizado e sem confusão**:
+  - Removido o iniciador leve `Tradutor.exe` (que dependia de `.venv`) do código-fonte no GitHub para evitar erro ao baixar via `Code → Download ZIP`.
+  - Mantida **apenas a Release mais atualizada** (`v0.4.1`), com a versão anterior (`v0.4.0`) removida.
+  - `README.md` atualizado com aviso claro no topo apontando direto para o download de `Tradutor-v0.4.1-windows.zip` na aba Releases.
+  - Mensagem de erro do `TradutorLauncher.cs` melhorada para orientar claramente quando o `.venv` não existe.
+  - Regra salva em `AGENTS.md` para sempre manter apenas a última Release/tag no GitHub.
+
 ## v0.4.0 — 2026-12-28
 - **Versão independente (standalone) compacta sem precisar de Python** (`build_standalone.py`):
   - Gera `dist\Tradutor\Tradutor.exe` + pacote compactado `releases\Tradutor-v0.4.0-windows.zip` publicado como asset da Release `v0.4.0` no GitHub (sem pesar o repositório git).

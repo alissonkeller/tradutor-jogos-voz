@@ -14,11 +14,12 @@ logs/
 *.log
 *.tmp
 
-# Builds locais (standalone publicado como asset de Release no GitHub)
+# Builds e iniciador local (no GitHub fica apenas o código-fonte; o executável vai na Release)
 build/
 dist/
 releases/
 *.spec
+/Tradutor.exe
 
 # Configurações/arquivos locais do Windows
 Thumbs.db

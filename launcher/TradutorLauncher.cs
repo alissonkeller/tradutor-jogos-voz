@@ -17,7 +17,10 @@ internal static class TradutorLauncher
             if (!File.Exists(pythonw))
             {
                 MessageBox.Show(
-                    "Python do ambiente virtual não encontrado:\n" + pythonw + "\n\nVerifique a pasta .venv.",
+                    "Este é apenas o iniciador do código-fonte e precisa da pasta .venv (Python).\n\n" +
+                    "Não encontrado:\n" + pythonw + "\n\n" +
+                    "Para rodar SEM instalar Python, baixe o arquivo Tradutor-vX.Y.Z-windows.zip\n" +
+                    "na aba Releases do GitHub (não use 'Code → Download ZIP').",
                     "Tradutor de Jogos",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error

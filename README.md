@@ -1,14 +1,21 @@
 # Tradutor de Jogos por Voz
 
+> [!IMPORTANT]
+> **Para usar em qualquer PC Windows SEM instalar Python:**
+> Baixe **`Tradutor-v0.4.1-windows.zip`** em **[Releases → Última versão](https://github.com/alissonkeller/tradutor-jogos-voz/releases/latest)**, extraia e abra **`Tradutor.exe`**.
+> *(Não use `Code → Download ZIP` nem `Source code` — esses arquivos contêm apenas o código-fonte.)*
+
 Tradutor para jogos no Windows com comando de voz offline (Vosk pt-BR), atalhos globais, executável sem janela de CMD e dois modos de tradução:
 
 1. **Tradução sob demanda (Google Tradutor — Imagens)**: diga **"traduzir"** (ou aperte `Ctrl+Shift+T`). Captura a tela em arquivo temporário (apagado ao sair, a menos que você clique em **Salvar**) e exibe a imagem traduzida sobre o jogo.
-2. **Tradução em tempo real (caixas flutuantes, zero prints)**: escolha um monitor ou janela de aplicativo. Roda **100% em RAM** com OCR nativo do Windows (`Windows.Media.Ocr`) e desenha caixas de diálogo flutuantes e *click-through* diretamente sobre o texto traduzido.
+2. **Tradução em tempo real (caixas flutuantes, zero prints)**: arraste uma caixa diretamente sobre a área do texto. Roda **100% em RAM** com OCR nativo do Windows (`Windows.Media.Ocr`) e desenha caixas de diálogo flutuantes e *click-through* na coordenada exata do texto traduzido.
 
 ## Como rodar
 
-### Opção 1 — Versão independente (sem precisar de Python)
-Baixe **`Tradutor-v0.4.0-windows.zip`** na aba [Releases](https://github.com/alissonkeller/tradutor-jogos-voz/releases) do GitHub, extraia em qualquer pasta e abra **`Tradutor.exe`**.
+### Opção 1 — Versão independente (recomendado, sem Python)
+1. Acesse **[Releases → Última versão](https://github.com/alissonkeller/tradutor-jogos-voz/releases/latest)**.
+2. Em **Assets**, baixe **`Tradutor-v0.4.1-windows.zip`**.
+3. Extraia em qualquer pasta e abra **`Tradutor.exe`** (dentro de `Tradutor\`).
 
 Para gerar sua própria versão independente compacta:
 
@@ -16,10 +23,8 @@ Para gerar sua própria versão independente compacta:
 .venv\Scripts\python.exe build_standalone.py
 ```
 
-*(Gera `dist\Tradutor\` e `releases\Tradutor-vX.Y.Z-windows.zip` sem alterar o projeto principal.)*
-
-### Opção 2 — A partir do código-fonte (com Python)
-Dê duplo clique em **`Tradutor.exe`** (abre direto sem CMD e fica com ícone próprio na barra de tarefas e na bandeja do sistema).
+### Opção 2 — A partir do código-fonte (desenvolvedores, com Python)
+Rode `build_exe.py` para gerar o iniciador local `Tradutor.exe` (sem CMD) ou use `run.bat`:
 
 Ou via linha de comando:
 
