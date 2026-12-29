@@ -85,6 +85,7 @@ class Hud(QObject):
             hotkey_toggle_hud=hk_tg,
             version=__version__,
             source_lang=str(cfg("source_lang", "auto") or "auto"),
+            provider=str(cfg("translation_provider", "google") or "google"),
         )
         self.taskbar_win.translate_requested.connect(lambda: self.bus.publish(ev.COMMAND, name=ev.CMD_TRANSLATE))
         self.taskbar_win.toggle_realtime_requested.connect(self.toggle_realtime)
@@ -95,6 +96,7 @@ class Hud(QObject):
         self.taskbar_win.open_captures_requested.connect(self._open_captures)
         self.taskbar_win.check_update_requested.connect(self.check_for_updates)
         self.taskbar_win.source_lang_changed.connect(self._on_source_lang_changed)
+        self.taskbar_win.provider_changed.connect(self._on_provider_changed)
         self.taskbar_win.quit_requested.connect(self._quit_from_ui)
         self.overlay.mode_changed.connect(self._on_mode_changed)
         self.overlay.save_requested.connect(lambda: self.bus.publish(ev.COMMAND, name=ev.CMD_SAVE_LAST))
@@ -165,7 +167,11 @@ class Hud(QObject):
             elif name == "_update_check_done":
                 self._handle_update_check_result(payload.get("info"))
             elif name == "_update_install_done":
-                self._handle_update_install_result(bool(payload.get("ok")), str(payload.get("message", "")))
+                self._handle_update_install_result(
+                    bool(payload.get("ok")),
+                    str(payload.get("message", "")),
+                    bool(payload.get("auto_restarting", False)),
+                )
             elif name == ev.ERROR:
                 self._on_error(payload.get("message", "Erro desconhecido") or "Erro desconhecido")
             elif name == ev.COMMAND:
@@ -343,6 +349,17 @@ class Hud(QObject):
         labels = {"auto": "Automático", "en": "Inglês", "ja": "Japonês", "es": "Espanhol", "ko": "Coreano", "zh-CN": "Chinês"}
         self._on_status(ev.STATE_IDLE, f"Idioma definido: {labels.get(lang, lang)}")
 
+    def _on_provider_changed(self, provider: str) -> None:
+        if self.config is not None:
+            try:
+                setattr(self.config, "translation_provider", provider)
+                from tradutor.config import save_config
+                save_config(self.config)
+            except Exception:
+                pass
+        labels = {"google": "Google Tradutor (GTX)", "google_chrome": "Google Tradutor (Rápido)", "mymemory": "MyMemory"}
+        self._on_status(ev.STATE_IDLE, f"Tradutor: {labels.get(provider, provider)}")
+
     # ------------------------------------------------------------------ bandeja
     def _setup_tray(self, cfg) -> None:
         self.tray = None
@@ -472,26 +489,30 @@ class Hud(QObject):
             from tradutor.updater import GITHUB_REPO, download_and_install_update
 
             repo = str(getattr(self.config, "github_repo", GITHUB_REPO) or GITHUB_REPO)
-            ok, msg = download_and_install_update(
+            ok, msg, auto_restarting = download_and_install_update(
                 info,
                 PROJECT_ROOT,
                 repo=repo,
                 progress_cb=lambda m: self._bridge.event.emit(ev.STATUS, {"state": ev.STATE_TRANSLATING, "message": m}),
             )
-            self._bridge.event.emit("_update_install_done", {"ok": ok, "message": msg})
+            self._bridge.event.emit("_update_install_done", {"ok": ok, "message": msg, "auto_restarting": auto_restarting})
 
         threading.Thread(target=_installer, name="update-install", daemon=True).start()
 
-    def _handle_update_install_result(self, ok: bool, message: str) -> None:
+    def _handle_update_install_result(self, ok: bool, message: str, auto_restarting: bool = False) -> None:
         self._updating = False
         if not ok:
             self.taskbar_win.set_update_state("idle", "Buscar atualizações no GitHub")
             self._on_error(message)
-            QMessageBox.warning(self.taskbar_win, "Erro na atualização", message)
+            QMessageBox.warning(self.taskbar_win, "Atualização", message)
             return
 
         self.taskbar_win.set_update_state("idle", message)
         self._on_status(ev.STATE_DONE, message)
+        if auto_restarting:
+            # Modo standalone: fecha imediatamente para o script trocar os arquivos e reabrir!
+            self._quit_from_ui()
+            return
         reply = QMessageBox.question(
             self.taskbar_win,
             "Atualização concluída",

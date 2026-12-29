@@ -34,6 +34,7 @@
   "realtime_diff_threshold": 3.0,
   "realtime_layout": "exact",
   "realtime_select_region": true,
+  "translation_provider": "google",
   "source_lang": "auto",
   "target_lang": "pt",
   "browser_channel": "msedge",

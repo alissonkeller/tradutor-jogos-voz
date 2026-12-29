@@ -2,7 +2,7 @@
 
 > [!IMPORTANT]
 > **Para usar em qualquer PC Windows SEM instalar Python:**
-> Baixe **`Tradutor-v0.4.1-windows.zip`** em **[Releases → Última versão](https://github.com/alissonkeller/tradutor-jogos-voz/releases/latest)**, extraia e abra **`Tradutor.exe`**.
+> Baixe **`Tradutor-v0.5.0-windows.zip`** em **[Releases → Última versão](https://github.com/alissonkeller/tradutor-jogos-voz/releases/latest)**, extraia e abra **`Tradutor.exe`**.
 > *(Não use `Code → Download ZIP` nem `Source code` — esses arquivos contêm apenas o código-fonte.)*
 
 Tradutor para jogos no Windows com comando de voz offline (Vosk pt-BR), atalhos globais, executável sem janela de CMD e dois modos de tradução:
@@ -14,7 +14,7 @@ Tradutor para jogos no Windows com comando de voz offline (Vosk pt-BR), atalhos 
 
 ### Opção 1 — Versão independente (recomendado, sem Python)
 1. Acesse **[Releases → Última versão](https://github.com/alissonkeller/tradutor-jogos-voz/releases/latest)**.
-2. Em **Assets**, baixe **`Tradutor-v0.4.1-windows.zip`**.
+2. Em **Assets**, baixe **`Tradutor-v0.5.0-windows.zip`**.
 3. Extraia em qualquer pasta e abra **`Tradutor.exe`** (dentro de `Tradutor\`).
 
 Para gerar sua própria versão independente compacta:
@@ -78,7 +78,7 @@ Principais campos:
 - `capture_mode` (`"monitor"` ou `"foreground_window"`), `monitor_index`.
 - `save_captures` (`false` por padrão = arquivos temporários apagados ao sair), `captures_dir`, `keep_captures`.
 - `realtime_interval_seconds`, `realtime_diff_threshold`.
-- `source_lang` (`"auto"`), `target_lang` (`"pt"`), `browser_channel` (`"msedge"`), `browser_headless`, `translate_timeout`.
+- `translation_provider` (`"google"`, `"google_chrome"` ou `"mymemory"`), `source_lang` (`"auto"`), `target_lang` (`"pt"`), `browser_channel` (`"msedge"`), `browser_headless`, `translate_timeout`.
 - `hud_mode` (`"overlay"` ou `"panel"`), `hud_status_corner`, `hud_opacity`, `hud_auto_hide_seconds`, `hud_exclude_from_capture`.
 
 ## Dicas

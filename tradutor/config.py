@@ -115,6 +115,7 @@ class Config:
     realtime_select_region: bool = True   # abre seleção direta da área ao iniciar tempo real
 
     # Tradução
+    translation_provider: str = "google"  # "google" | "google_chrome" | "mymemory"
     source_lang: str = "auto"
     target_lang: str = "pt"
     browser_channel: str = "msedge"

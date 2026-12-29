@@ -238,6 +238,7 @@ class TradutorApp:
         txt_tr = TextBatchTranslator(
             source_lang=getattr(self.config, "source_lang", "auto"),
             target_lang=getattr(self.config, "target_lang", "pt"),
+            provider=getattr(self.config, "translation_provider", "google"),
         )
         last_bbox = (0, 0, 0, 0)
         last_blocks = []
@@ -261,9 +262,17 @@ class TradutorApp:
 
                     cur_sl = getattr(self.config, "source_lang", "auto")
                     cur_tl = getattr(self.config, "target_lang", "pt")
+                    cur_prov = getattr(self.config, "translation_provider", "google")
                     txt_tr.set_languages(cur_sl, cur_tl)
+                    txt_tr.set_provider(cur_prov)
                     moved = (bbox != last_bbox)
-                    if not first and last_frame is not None and not moved and getattr(self, "_last_rt_sl", None) == cur_sl:
+                    if (
+                        not first
+                        and last_frame is not None
+                        and not moved
+                        and getattr(self, "_last_rt_sl", None) == cur_sl
+                        and getattr(self, "_last_rt_prov", None) == cur_prov
+                    ):
                         diff = frame_difference(last_frame, img)
                         if diff < threshold:
                             self.bus.publish(
@@ -287,6 +296,7 @@ class TradutorApp:
                     last_bbox = bbox
                     last_blocks = blocks
                     self._last_rt_sl = cur_sl
+                    self._last_rt_prov = cur_prov
                     first = False
 
                     if not self._rt_stop.is_set():

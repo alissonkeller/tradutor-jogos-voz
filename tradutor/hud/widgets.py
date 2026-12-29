@@ -934,17 +934,18 @@ class TaskbarWindow(QWidget):
     open_captures_requested = Signal()
     check_update_requested = Signal()
     source_lang_changed = Signal(str)
+    provider_changed = Signal(str)
     quit_requested = Signal()
 
     def __init__(self, icon: QIcon, hotkey_translate: str = "", hotkey_toggle_hud: str = "",
-                 version: str = "", source_lang: str = "auto"):
+                 version: str = "", source_lang: str = "auto", provider: str = "google"):
         super().__init__(None, Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint)
         self.setObjectName("TaskbarWindow")
         self.version = version
         self.setWindowTitle(f"Tradutor de Jogos v{version}" if version else "Tradutor de Jogos")
         self.setWindowIcon(icon)
         self.setStyleSheet(PANEL_QSS)
-        self.setFixedSize(445, 595)
+        self.setFixedSize(445, 640)
         self._allow_close = False
         self._rt_active = False
 
@@ -1030,6 +1031,31 @@ class TaskbarWindow(QWidget):
         lang_row.addWidget(lang_lbl)
         lang_row.addWidget(self.combo_lang, 1)
         root.addLayout(lang_row)
+
+        # Seletor rápido do motor de tradução online
+        prov_row = QHBoxLayout()
+        prov_row.setSpacing(8)
+        prov_lbl = QLabel("Tradutor:")
+        prov_lbl.setStyleSheet("color: rgb(195, 205, 230); font-size: 9pt; font-weight: 600;")
+        self.combo_provider = QComboBox()
+        self.combo_provider.setStyleSheet(self.combo_lang.styleSheet())
+        prov_items = [
+            ("Google Tradutor (GTX)", "google"),
+            ("Google Tradutor (Rápido / Alt)", "google_chrome"),
+            ("MyMemory (Alternativo)", "mymemory"),
+        ]
+        p_idx = 0
+        for idx, (lbl, code) in enumerate(prov_items):
+            self.combo_provider.addItem(lbl, code)
+            if code.lower() == (provider or "google").lower():
+                p_idx = idx
+        self.combo_provider.setCurrentIndex(p_idx)
+        self.combo_provider.currentIndexChanged.connect(
+            lambda _i: self.provider_changed.emit(str(self.combo_provider.currentData() or "google"))
+        )
+        prov_row.addWidget(prov_lbl)
+        prov_row.addWidget(self.combo_provider, 1)
+        root.addLayout(prov_row)
 
         # Ações rápidas
         def btn(text: str, slot, obj_name: str = "") -> QPushButton:

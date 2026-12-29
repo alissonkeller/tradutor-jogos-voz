@@ -9,7 +9,7 @@
 - **Sempre que lançar no GitHub**, faça merge para `main`, remova primeiro as junções NTFS (`.venv`, `models`, `browser_profile`) sem apagar os alvos originais, remova o worktree `d:\IA\Tradutor_Teste` (`git worktree remove` + `git worktree prune`) e apague a branch de teste já integrada.
 
 ## Publicação automática no GitHub
-- Repositório remoto: `https://github.com/alissonkeller/tradutor-jogos-voz` (branch `main`, privado).
+- Repositório remoto: `https://github.com/alissonkeller/tradutor-jogos-voz` (branch `main`, público para atualizações sem login).
 - **Toda atualização concluída e verificada neste projeto deve ser enviada ao GitHub automaticamente** (`git status`, `git add`, `git commit` com mensagem clara em português citando a versão e `git push origin main`).
 - Nunca commitar arquivos ignorados ou locais (`.venv/`, `models/`, `browser_profile/`, `captures/`, `logs/`, `build/`, `dist/`, `releases/`, `*.part`, `*.log`, `*.tmp`, `/Tradutor.exe`, tokens/credenciais).
 - **Manter apenas a versão mais atualizada no GitHub**: ao publicar uma nova Release (`vX.Y.Z`) com o pacote standalone (`Tradutor-vX.Y.Z-windows.zip`), **apague as Releases e tags anteriores** para não deixar versões antigas acumuladas.

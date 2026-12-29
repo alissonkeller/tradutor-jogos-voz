@@ -1,5 +1,19 @@
 # Histórico de Versões — Tradutor de Jogos por Voz
 
+## v0.5.0 — 2026-12-28
+- **OCR muito mais preciso em legendas 3D e fontes estilizadas** (`tradutor/realtime_ocr.py`):
+  - Novo modo **multi-passada** com `UnsharpMask` + **isolamento de texto brilhante** (remove texturas 3D de roupas, armaduras e sombras atrás da legenda) + consenso por qualidade de leitura (evita erros como `@llerun` e `ELIANÑE`).
+  - Limpeza conservadora de ruídos de fonte em inglês (`Ñ`→`N`, `Ê`→`E` quando a linha é claramente inglesa e o motor `pt-BR` confunde textura de fundo com acento).
+  - Nomes de personagens em **CAIXA ALTA** (ex.: `PRINCESS ELIANNE`) não são mais fundidos com a frase de diálogo logo abaixo.
+- **Múltiplos provedores de tradução online** selecionáveis direto no painel (`"Tradutor:"` e `config.json` → `translation_provider`):
+  - **Google Tradutor (GTX)** — padrão.
+  - **Google Tradutor (Rápido / Alt)** — endpoint `clients5.google.com`.
+  - **MyMemory** — provedor alternativo independente do Google (funciona sem chave em EN/JA/ES/KO/ZH → PT-BR).
+  - Fallback automático se o provedor escolhido falhar momentaneamente.
+- **"Buscar Atualizações" sem login no GitHub + auto-instalação no `.exe` standalone**:
+  - Repositório público (sem nenhum segredo/token): qualquer computador checa, baixa e instala atualizações com **1 clique**, sem login nem conta no GitHub.
+  - No modo standalone (`Tradutor.exe` empacotado), baixa `Tradutor-vX.Y.Z-windows.zip` da Release, troca os arquivos em segundo plano preservando `config.json`/`models`/`browser_profile`/`captures`/`logs` e **reabre o app automaticamente**.
+
 ## v0.4.1 — 2026-12-28
 - **GitHub organizado e sem confusão**:
   - Removido o iniciador leve `Tradutor.exe` (que dependia de `.venv`) do código-fonte no GitHub para evitar erro ao baixar via `Code → Download ZIP`.
