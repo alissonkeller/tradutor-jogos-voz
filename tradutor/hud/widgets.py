@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -165,7 +166,15 @@ def draw_icon(p: QPainter, kind: str, rect: QRectF, color: QColor, phase: float 
     p.restore()
 
 
-APP_ICON_PATH = Path(__file__).resolve().parent / "assets" / "tradutor.ico"
+def _resolve_icon_path() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        p = Path(sys._MEIPASS) / "tradutor" / "hud" / "assets" / "tradutor.ico"  # type: ignore[attr-defined]
+        if p.is_file():
+            return p
+    return Path(__file__).resolve().parent / "assets" / "tradutor.ico"
+
+
+APP_ICON_PATH = _resolve_icon_path()
 
 
 def make_app_icon(color: QColor = ACCENT) -> QIcon:

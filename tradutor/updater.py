@@ -303,6 +303,19 @@ def download_and_install_update(
     progress_cb: Optional[Callable[[str], None]] = None,
 ) -> tuple[bool, str]:
     """Baixa o zipball do GitHub e instala preservando arquivos/configs locais."""
+    if getattr(sys, "frozen", False):
+        import webbrowser
+
+        url = f"https://github.com/{repo}/releases/latest"
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
+        return (
+            False,
+            f"Versão independente (standalone): abri a página de releases do GitHub para você baixar a v{info.remote_version} ({url}).",
+        )
+
     def report(msg: str) -> None:
         log.info("Updater: %s", msg)
         if progress_cb:
@@ -404,6 +417,9 @@ def download_and_install_update(
 
 def restart_app(project_root: Path) -> None:
     """Reinicia o aplicativo após a atualização."""
+    if getattr(sys, "frozen", False):
+        subprocess.Popen([sys.executable], cwd=str(project_root), close_fds=True)
+        return
     exe = project_root / "Tradutor.exe"
     if exe.is_file():
         subprocess.Popen([str(exe)], cwd=str(project_root), close_fds=True)

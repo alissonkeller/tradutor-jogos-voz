@@ -7,6 +7,18 @@ Tradutor para jogos no Windows com comando de voz offline (Vosk pt-BR), atalhos 
 
 ## Como rodar
 
+### Opção 1 — Versão independente (sem precisar de Python)
+Baixe **`Tradutor-v0.4.0-windows.zip`** na aba [Releases](https://github.com/alissonkeller/tradutor-jogos-voz/releases) do GitHub, extraia em qualquer pasta e abra **`Tradutor.exe`**.
+
+Para gerar sua própria versão independente compacta:
+
+```bat
+.venv\Scripts\python.exe build_standalone.py
+```
+
+*(Gera `dist\Tradutor\` e `releases\Tradutor-vX.Y.Z-windows.zip` sem alterar o projeto principal.)*
+
+### Opção 2 — A partir do código-fonte (com Python)
 Dê duplo clique em **`Tradutor.exe`** (abre direto sem CMD e fica com ícone próprio na barra de tarefas e na bandeja do sistema).
 
 Ou via linha de comando:

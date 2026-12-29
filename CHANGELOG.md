@@ -1,5 +1,13 @@
 # Histórico de Versões — Tradutor de Jogos por Voz
 
+## v0.4.0 — 2026-12-28
+- **Versão independente (standalone) compacta sem precisar de Python** (`build_standalone.py`):
+  - Gera `dist\Tradutor\Tradutor.exe` + pacote compactado `releases\Tradutor-v0.4.0-windows.zip` publicado como asset da Release `v0.4.0` no GitHub (sem pesar o repositório git).
+  - Removida a dependência de `numpy` em `capture.py` (substituída por `PIL.ImageChops`/`ImageStat`), economizando ~51 MB no pacote independente.
+  - Excluídos módulos Qt não usados (`WebEngine`, `Quick`, `Qml`, `3D`, `Multimedia`, `Pdf`, etc.), reduzindo drasticamente o tamanho final.
+  - Compatibilidade com execução empacotada (`sys.frozen` / `sys._MEIPASS`) em `config.py`, `hud/widgets.py` e `updater.py` (o atualizador no modo standalone abre a página de releases do GitHub).
+- Projeto principal (`d:\IA\Tradutor`, `.venv`, `Tradutor.exe` leve) permanece 100% intacto.
+
 ## v0.3.0 — 2026-12-26
 - **Seleção direta da área no tempo real** (`RegionSelectorOverlay`): removida a etapa intermediária de escolher monitor/aplicativo; ao ativar a tradução simultânea, abre direto um seletor translúcido cobrindo todos os monitores (com pílula de instruções centralizada no monitor principal).
 - **Tradução na coordenada exata (`realtime_layout = "exact"`, novo padrão)**: cada caixa traduzida permanece exatamente no `(x, y, largura, altura)` da escrita original, reduzindo a fonte automaticamente (até `5.5 pt`) para caber sem vazar nem sobrepor outras falas. (Os modos `"cascade"` e `"unified"` também continuam disponíveis em `config.json`.)

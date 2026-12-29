@@ -197,16 +197,17 @@ def is_mostly_black(img, threshold: int = 12) -> bool:
 
 
 def frame_difference(img_a, img_b) -> float:
-    """Diferença média absoluta (0..255) entre dois frames em miniatura P&B."""
-    import numpy as np
+    """Diferença média absoluta (0..255) entre dois frames em miniatura P&B (sem numpy)."""
+    from PIL import ImageChops, ImageStat
 
     if img_a is None or img_b is None:
         return 255.0
     if img_a.size != img_b.size:
         return 255.0
-    a = np.asarray(img_a.convert("L").resize((96, 54)), dtype=np.int16)
-    b = np.asarray(img_b.convert("L").resize((96, 54)), dtype=np.int16)
-    return float(np.mean(np.abs(a - b)))
+    a = img_a.convert("L").resize((96, 54))
+    b = img_b.convert("L").resize((96, 54))
+    diff = ImageChops.difference(a, b)
+    return float(ImageStat.Stat(diff).mean[0])
 
 
 class ScreenCapturer:
